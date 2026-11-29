@@ -3,9 +3,9 @@
 Started by the "Local Ref Search" shortcut (through pythonw, no console window).
 - The window is this process. The server is a separate process (this file again, with ILLUST_NO_BROWSER=1), so the
   page's ↻ (restart) can replace the server while the window stays open; the page reloads itself when it is back.
-- The server stops by itself a little after the last window is closed (see watch_pages in app.py). Messages: server.log.
+- The server stops by itself a little after the last window is closed (see watch_pages in app.py). Messages: data\server.log.
 - If the server is already running, this only opens another window.
-- The window's data (the light/dark choice and the like) is kept in the "webview" folder inside this app folder.
+- The window's data (the light/dark choice and the like) is kept in data\webview (inside this app folder).
 - If pywebview / WebView2 cannot be used, the page opens as an Edge (or Chrome) app window, or in the usual browser.
 
 For testing only: ILLUST_NO_BROWSER=1 starts only the server (no window), ILLUST_KEEP_ALIVE=1 keeps the server running,
@@ -30,6 +30,7 @@ HOST, PORT = "127.0.0.1", int(os.environ.get("ILLUST_PORT") or 8000)
 URL = f"http://{HOST}:{PORT}"
 TITLE = "Local Ref Search"
 ICON = HERE / "icon.ico"
+DATA = HERE / "data"                                                 # the person's data (see common.py)
 
 
 def serving():
@@ -59,7 +60,7 @@ color:#555;background:#f6f6f6}@media (prefers-color-scheme:dark){body{color:#bbb
 <body>起動しています…（はじめは少し時間がかかります）</body>"""
 
 FAILED = """<!doctype html><meta charset="utf-8"><style>body{font:15px "Yu Gothic UI","Meiryo",sans-serif;margin:40px;color:#333}</style>
-<body><p>サーバーが起動しませんでした。</p><p>アプリのフォルダにある server.log に、原因が書かれています。</p></body>"""
+<body><p>サーバーが起動しませんでした。</p><p>アプリのフォルダの「data」フォルダにある server.log に、原因が書かれています。</p></body>"""
 
 
 def set_big_icon(hwnd):
@@ -108,8 +109,15 @@ def open_window():
 
     win.events.shown += when_shown
     try:
-        storage = HERE / "webview"
-        storage.mkdir(exist_ok=True)
+        storage = DATA / "webview"
+        old = HERE / "webview"                                       # v1.2 kept it in the app folder: move it in (once)
+        if old.is_dir() and not storage.exists():
+            try:
+                DATA.mkdir(exist_ok=True)
+                os.replace(old, storage)
+            except OSError:                                          # in use (another window is open): keep using it there
+                storage = old
+        storage.mkdir(parents=True, exist_ok=True)
         webview.start(go, gui="edgechromium", private_mode=False, storage_path=str(storage), icon=str(ICON))
     except Exception:
         return False
@@ -174,7 +182,8 @@ if os.environ.get("ILLUST_NO_BROWSER"):                              # the serve
             time.sleep(0.2)
     if serving():
         raise SystemExit
-    sys.stdout = sys.stderr = open(HERE / "server.log", "w", encoding="utf-8", buffering=1)   # pythonw has no console
+    DATA.mkdir(exist_ok=True)
+    sys.stdout = sys.stderr = open(DATA / "server.log", "w", encoding="utf-8", buffering=1)   # pythonw has no console
     import uvicorn  # noqa: E402
     uvicorn.run("app:app", host=HOST, port=PORT)
 else:                                                                # the window

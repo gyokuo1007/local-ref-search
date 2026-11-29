@@ -27,10 +27,13 @@ from tokenizers import Tokenizer
 
 import fewshot
 import pose
-from common import HERE, ROOTS_PATH, connect, open_rgb
+from common import DATA, HERE, ROOTS_PATH, connect, migrate_to_data, open_rgb
 
+MIGRATED = migrate_to_data()        # v1.2 and before: the data was loose in the app folder (before anything below opens it)
+if MIGRATED:
+    print("moved into the data folder:", ", ".join(MIGRATED), flush=True)
 CLIP_DIR = HERE / "models" / "clip"
-THUMB_DIR = HERE / "thumbs"
+THUMB_DIR = DATA / "thumbs"
 STATIC_DIR = HERE / "static"
 THUMB_DIR.mkdir(exist_ok=True)
 
@@ -350,8 +353,8 @@ def board():
 
 # --------------------------------------------------------------------------- board projects (saved boards)
 # A saved board is one small JSON file, "<name>.board.json". It holds the pictures' paths and where / how big / how turned they
-# are (not the pictures themselves). Default place: the "ボード" folder inside the app folder (made when first needed).
-BOARD_DIR = HERE / "ボード"
+# are (not the pictures themselves). Default place: the "ボード" folder inside the data folder (made when first needed).
+BOARD_DIR = DATA / "ボード"
 BOARD_EXT = ".board.json"
 _BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
@@ -420,8 +423,8 @@ def _clean_items(items):
 # The board on screen is saved automatically in this folder ("board_state.json"): the pictures (paths, where / how big / how
 # turned / trimmed) and which saved file it came from ("proj"). It used to live in the browser (localStorage), which every copy
 # of the app shares (they all run at http://127.0.0.1:8000) and which is lost when the browser's data is cleared.
-BOARD_STATE = HERE / "board_state.json"
-LEGACY_ID = HERE / "install.id"      # a short-lived version kept the browser data under "board@<this id>"; read once to move it
+BOARD_STATE = DATA / "board_state.json"
+LEGACY_ID = DATA / "install.id"      # a short-lived version kept the browser data under "board@<this id>"; read once to move it
 
 
 class BoardState(BaseModel):
@@ -464,7 +467,7 @@ def board_state_put(b: BoardState):
 
 # The colour presets of the text cards' formatting bar (text colour / marker), shared by every board. The person can add,
 # remove and reorder them; kept in this folder ("palette.json").
-PALETTE = HERE / "palette.json"
+PALETTE = DATA / "palette.json"
 DEFAULT_PALETTE = {"fore": ["#1d1d1d", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"],
                    "hilite": ["#ffe066", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#e5dbff", "#ffd8a8"]}
 
@@ -1254,10 +1257,10 @@ def file_by_path(path: str):
 
 
 # --------------------------------------------------------------------------- pictures dropped onto the board
-# A picture dragged onto the board from a browser or from Explorer is saved in the app folder's "images" folder (made when
-# the first one arrives) and the board keeps it as "images/<name>", relative, so it moves with the folder. The name is the
+# A picture dragged onto the board from a browser or from Explorer is saved in the data folder's "images" folder (made when
+# the first one arrives) and the board keeps it as "images/<name>", relative (to the data folder), so it moves with it. The name is the
 # date and a fingerprint of the content: the same picture dropped twice is stored once. Only real pictures are kept.
-IMAGES_DIR = HERE / "images"
+IMAGES_DIR = DATA / "images"
 DROP_PREFIX = "images/"
 DROP_MAX = 60 * 1024 * 1024
 DROP_EXT = {"JPEG": "jpg", "PNG": "png", "GIF": "gif", "WEBP": "webp", "BMP": "bmp", "TIFF": "tif", "AVIF": "avif"}
@@ -1358,7 +1361,20 @@ def ensure_images_root():
         con.execute(f"UPDATE OR IGNORE {t} SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?", (new, n + 1, n, old))
         con.execute(f"DELETE FROM {t} WHERE substr(path, 1, ?) = ?", (n, old))
     con.commit()
+    paths = [row[0] for row in con.execute("SELECT path FROM images WHERE substr(path, 1, ?) = ?", (len(new), new))]
     con.close()
+    for q in paths:                          # thumbnails are named after the image path
+        a = THUMB_DIR / (hashlib.sha1((old + q[len(new):]).encode("utf-8")).hexdigest() + ".jpg")
+        z = THUMB_DIR / (hashlib.sha1(q.encode("utf-8")).hexdigest() + ".jpg")
+        if a.exists() and not z.exists():
+            try:
+                a.rename(z)
+            except OSError:
+                pass
+    _rebase_board_file(BOARD_STATE, old, new)       # pictures of this folder put on the board from the search page
+    if BOARD_DIR.is_dir():
+        for f in BOARD_DIR.glob("*.board.json"):
+            _rebase_board_file(f, old, new)
     r["path"] = here
     write_roots(roots)
     return True, False

@@ -1,4 +1,6 @@
 # --- your own data (never upload) ---
+data/
+# (v1.2 and before kept these loose in the app folder)
 illust.db
 illust.db-*
 roots.json

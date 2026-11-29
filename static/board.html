@@ -262,7 +262,7 @@ const selected = () => items.filter(i => sel.has(i.id));
 let projName = "";              // the saved board that is shown now (this visit only)
 
 /* ---------- storage ---------- */
-/* The board is saved automatically in the app folder ("board_state.json", via /api/board/state): the pictures and which saved
+/* The board is saved automatically in the data folder ("data\board_state.json", via /api/board/state): the pictures and which saved
    file it came from (proj). Writes are gathered (a short wait) so a burst of changes is one write; leaving the page sends the
    last change at once. (It used to be kept in the browser, which every copy of the app shares; that data is moved here once.) */
 let ready = false, canSave = false, saveTimer = null;     // canSave: the saved board was read (a failed read must not overwrite it)
