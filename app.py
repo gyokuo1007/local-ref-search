@@ -378,6 +378,13 @@ def _board_name(n: str) -> str:
 def _clean_items(items):
     """Keep only the fields the board uses, with sane types. Two kinds: pictures (path ...) and text cards (type "text").
     Either may carry g, a group id (items with the same g are selected and moved together)."""
+    def num(v, default):                # a broken number (missing, null, NaN) becomes the default: the item is kept
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return default
+        return f if f == f and abs(f) != float("inf") else default
+
     out = []
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
@@ -386,8 +393,8 @@ def _clean_items(items):
         if not is_text and (not isinstance(it.get("path"), str) or not it["path"]):
             continue
         try:
-            item = {"id": str(it.get("id") or ""), "x": float(it.get("x", 0)), "y": float(it.get("y", 0)),
-                    "w": float(it.get("w", 240 if is_text else 320)), "r": float(it.get("r", 0))}
+            item = {"id": str(it.get("id") or ""), "x": num(it.get("x"), 0), "y": num(it.get("y"), 0),
+                    "w": num(it.get("w"), 240 if is_text else 320) or (240 if is_text else 320), "r": num(it.get("r"), 0)}
             if is_text:
                 item.update(type="text", text=str(it.get("text") or "")[:20000], fs=float(it.get("fs") or 18))
                 if isinstance(it.get("html"), str):          # rich text (the page cleans it again before showing it)

@@ -506,7 +506,7 @@ function takeInbox() {
   if (!ready || !view.clientWidth) return;   // not loaded yet / hidden (another tab is showing): wait, so pictures land in the middle of the view
   let inbox = [];
   try { if (parent !== window && Array.isArray(parent.boardInbox)) inbox = parent.boardInbox.splice(0); } catch (e) {}
-  inbox.filter(p => typeof p === "string" && p).forEach(addImage);
+  inbox.filter(p => typeof p === "string" && p).forEach(p => addImage(p));   // only the path: forEach's index / list must not become atX / atY
 }
 addEventListener("storage", e => {
   if (e.key === "theme" && e.newValue) { document.documentElement.dataset.theme = e.newValue; fitSurface(); }       // the dot colour follows the theme
