@@ -5,6 +5,7 @@ If the server is already running, this only opens the page.
 The server stops by itself when the browser page is closed (see watch_pages in app.py).
 
 For testing only: ILLUST_NO_BROWSER=1 does not open the browser, ILLUST_KEEP_ALIVE=1 keeps the server running.
+ILLUST_WAIT_FREE=1 (set by the restart button): wait for the old server to leave the port, then start (no new window).
 """
 import os
 import socket
@@ -111,11 +112,21 @@ def show_page(wait=False):
 def open_page_when_ready():
     for _ in range(600):                      # the models take a while to load
         if serving():
-            show_page()
+            if os.environ.get("ILLUST_WAIT_FREE"):
+                # restarted from the page's ↻: the window is already open and reloads itself as soon as this server answers,
+                # and Edge then puts its own (blurry) icon back. Give the window our icons again for a while.
+                set_window_icons(seconds=15)
+            else:
+                show_page()
             return
         time.sleep(0.5)
 
 
+if os.environ.get("ILLUST_WAIT_FREE"):         # restarting: the old server is about to exit
+    for _ in range(150):
+        if not serving():
+            break
+        time.sleep(0.2)
 if serving():
     show_page(wait=True)
     raise SystemExit

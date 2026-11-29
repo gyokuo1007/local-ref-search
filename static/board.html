@@ -123,6 +123,68 @@
   .it .h.rt { left: calc(50% - 7px); top: -32px; cursor: grab; border-radius: 50%; }
   .it .stem { position: absolute; left: 50%; top: -26px; height: 26px; border-left: 1px solid var(--text); display: none; pointer-events: none; }
   .it.on .stem { display: block; }
+  .it.on.many .h, .it.on.many .stem { display: none; }          /* several selected: outline only (size / turn one picture at a time) */
+  #selbox { position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none; display: none; border-style: dashed; border-color: var(--text); z-index: 99990; }
+  #selbox.grp { border-style: solid; }        /* a group: solid frame */
+  #ctx { position: fixed; z-index: 300001; min-width: 13em; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--text);
+         box-shadow: 0 8px 24px rgba(0,0,0,.3); padding: 4px 0; }
+  #ctx button { border: 0; border-radius: 0; background: none; text-align: left; padding: 7px 16px; white-space: nowrap; display: flex; justify-content: space-between; gap: 28px; }
+  #ctx button:hover:not(:disabled) { background: var(--text); color: var(--panel); }
+  #ctx button .k { opacity: .6; font-size: 12px; }
+  #ctx hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  #ctx .head { padding: 4px 16px 2px; font-size: 12px; color: var(--muted); }
+  #ctx button.sub { padding-left: 28px; }
+  .it.txt { background: var(--panel); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.14); }
+  .it.txt .tx { padding: .6em .8em; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--text); min-height: 1.5em; outline: none; }
+  .it.txt .tx:empty::before { content: "ダブルクリックで入力"; color: var(--muted); }
+  .it.txt.editing, .it.txt.editing .tx { cursor: text; user-select: text; -webkit-user-select: text; }
+  .it.txt.editing { outline: 2px solid var(--text); }
+  #selbox .gh { position: absolute; right: 0; bottom: 0; transform: translate(50%, 50%); box-sizing: border-box; background: var(--panel); border-style: solid;
+                border-color: var(--text); pointer-events: auto; cursor: nwse-resize; touch-action: none; }   /* resize everything selected together */
+  #fmt { position: fixed; z-index: 300003; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; max-width: calc(100vw - 16px); padding: 4px;
+         background: var(--panel); border: 1px solid var(--text); box-shadow: 0 6px 18px rgba(0,0,0,.25); font-size: 13px; }
+  #fmt button { min-width: 30px; height: 30px; padding: 0 7px; border: 1px solid transparent; background: none; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; }
+  #fmt button:hover { border-color: var(--line); }
+  #fmt button.on { background: var(--text); color: var(--panel); }
+  #fmt .sep { width: 1px; height: 22px; background: var(--line); margin: 0 3px; }
+  #fmt select { height: 30px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); }
+  #fmt button.colb { gap: 3px; padding: 0 5px; }
+  #fmt button.colb .chip { display: inline-block; width: 14px; height: 4px; vertical-align: bottom; }
+  #pal { position: fixed; z-index: 300004; padding: 8px; background: var(--panel); border: 1px solid var(--text); box-shadow: 0 6px 18px rgba(0,0,0,.25); font-size: 13px; }
+  #pal .grid { display: grid; grid-template-columns: repeat(4, 26px); gap: 6px; }
+  #pal .grid button { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 0; }
+  #pal .grid button:hover { outline: 2px solid var(--text); outline-offset: 1px; }
+  #pal .grid button.none { background: linear-gradient(135deg, transparent 45%, var(--danger, #d33) 45%, var(--danger, #d33) 55%, transparent 55%), var(--panel); }
+  #pal .grid button.lift { transform: scale(1.18); outline: 2px solid var(--text); outline-offset: 1px; box-shadow: 0 4px 10px rgba(0,0,0,.35); z-index: 1; position: relative; }
+  #pal .grid .add { position: relative; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; box-sizing: border-box;
+                    border: 1px dashed var(--muted); color: var(--muted); font-size: 16px; cursor: pointer; }
+  #pal .grid .add:hover { border-color: var(--text); color: var(--text); }
+  #pal .grid .add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  #stale { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 300010; max-width: calc(100vw - 24px); padding: 10px 16px;
+            background: #e6f6e6; color: #1e4620; border: 1px solid #b7e1b7; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  #pal .addrow { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+  #pal .addrow .pick { position: relative; width: 26px; height: 26px; flex: none; border: 1px solid var(--line); cursor: pointer; }
+  #pal .addrow .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  #pal .addrow .hex { width: 6.2em; font: 12px ui-monospace, Consolas, monospace; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 4px 5px; }
+  #pal .addrow .hex.bad { border-color: #c92a2a; }
+  #pal .addrow button { min-width: 28px; height: 26px; padding: 0 6px; border: 1px solid var(--line); background: none; border-radius: 0; }
+  #pal .addrow button.ok { background: var(--text); color: var(--panel); border-color: var(--text); }
+  #pal .hint { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.4; max-width: 140px; }
+  #pal.dragging { cursor: grabbing; }
+  #pal .more { position: relative; display: block; margin-top: 8px; padding: 5px 6px; border: 1px solid var(--line); text-align: center; cursor: pointer; }
+  #pal .more:hover { border-color: var(--text); }
+  #pal .more input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  #fmt label.col { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; cursor: pointer; }
+  #fmt label.col input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  #fmt label.col .bar { position: absolute; left: 6px; right: 6px; bottom: 4px; height: 4px; }
+  #fmt .sw { width: 18px; height: 18px; min-width: 18px; padding: 0; border: 1px solid var(--line); margin: 0 1px; }
+  .it.txt .tx ul, .it.txt .tx ol { margin: .2em 0; padding-left: 1.4em; }
+  .it.txt .tx p { margin: 0; }
+  .it.txt.tint .tx { color: #1d1d1d; }          /* a coloured card keeps dark letters, also in the dark theme */
+  #view.dropping { outline: 3px dashed var(--text); outline-offset: -8px; }      /* a picture is being dragged over the board */
+  #ghost { position: fixed; z-index: 300002; pointer-events: none; width: 150px; padding: 8px 10px; background: var(--panel); border: 1px dashed var(--text);
+           color: var(--muted); font-size: 13px; transform: translate(-50%, -50%); }
+  #band { position: fixed; z-index: 100001; border: 1px dashed var(--text); background: rgba(128,128,128,.14); pointer-events: none; }
   #empty { position: absolute; left: 0; right: 0; top: 30%; text-align: center; color: var(--muted); pointer-events: none; }
 </style>
 </head>
@@ -133,12 +195,7 @@
   <button id="bsm" class="ic" disabled title="小さく" aria-label="小さく"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></button>
   <button id="blg" class="ic" disabled title="大きく" aria-label="大きく"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></button>
   <span class="sep"></span>
-  <button id="bfront" disabled title="最前面へ">最前面へ</button>
-  <button id="bback" disabled title="最背面へ">最背面へ</button>
-  <button id="bcrop" disabled title="残す範囲を選んで、画像を切り抜く（元の画像ファイルは変わりません）">トリミング</button>
-  <button id="bdup" disabled title="選んだ画像を、複製する（トリミング・向き・大きさも、そのまま）">複製</button>
-  <span class="sep"></span>
-  <button id="bdel" disabled title="ボードから外す（Delete）">外す</button>
+  <button id="btext" class="ic" title="文字カード: ボードへドラッグして、好きな位置に置きます（クリックすると、画面の真ん中に置きます）" aria-label="文字カードを追加"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1"/><path d="M7.5 10h9M7.5 14h6"/></svg></button>
   <span class="sp"></span>
   <span class="info" id="projname"></span>
   <span class="info" id="info"></span>
@@ -181,6 +238,7 @@
     <div class="cbtns"><button id="kcancel">キャンセル</button><button id="kok" class="danger">すべて外す</button></div>
   </div>
 </dialog>
+<div id="stale" hidden>アプリが新しくなりました。右上の ↻（再起動）を押してください。押すまで、新しい機能の一部が保存されません。</div>
 <div id="cropbar" hidden>
   <span>トリミング: 四隅と辺のつまみをドラッグして、残す範囲を決めます（Enter で完了、Esc でやめる）</span>
   <button id="cdone">完了</button><button id="creset">全体に戻す</button><button id="ccancel">やめる</button>
@@ -192,11 +250,15 @@
 const $ = s => document.querySelector(s);
 const surf = $("#surf"), view = $("#view"), sizer = $("#sizer");
 let zoom = 1;                   // the whole board; the wheel changes it
-let items = [];                 // back to front. {id, path, x, y, w, r, fx, ar, c}
+let items = [];                 // back to front. picture: {id, path, x, y, w, r, fx, ar, c, pr?, g?}; text card: {id, type: "text", text, x, y, w, r, fs, g?}
+                                // g = group id (pictures / cards with the same g are selected and moved together)
                                 // x,y = centre of the visible part; w = width of the WHOLE picture; r = degrees; fx = 1 / -1
                                 // ar = height / width of the picture; c = [left, top, right, bottom] cut off, as fractions (image's own sides)
 let crop = null;                // while trimming: {it, dl, dt, dr, db (cut, on screen sides), W, H, cx, cy (centre of the whole picture)}
-let selId = null;
+let selId = null;                // the main selected picture (the one the angle box, trimming and handles work on)
+let sel = new Set();            // every selected picture (selId is one of them). Right-drag draws a box to select several
+const selectOnly = id => { selId = id || null; sel = new Set(id ? [id] : []); };
+const selected = () => items.filter(i => sel.has(i.id));
 let projName = "";              // the saved board that is shown now (this visit only)
 
 /* ---------- storage ---------- */
@@ -212,7 +274,7 @@ function writeState(now) {
 }
 function save() { if (ready && canSave) { clearTimeout(saveTimer); saveTimer = setTimeout(writeState, 400); } }
 addEventListener("pagehide", () => { if (saveTimer) writeState(true); });
-const cleanItems = a => Array.isArray(a) ? a.filter(i => i && typeof i.path === "string" && i.path) : [];
+const cleanItems = a => Array.isArray(a) ? a.filter(i => i && ((typeof i.path === "string" && i.path) || i.type === "text")) : [];
 async function loadState() {
   let d = null;
   try { d = await (await fetch("/api/board/state", { cache: "no-store" })).json(); } catch (e) {}
@@ -235,6 +297,24 @@ function el(it) {
   let e = els.get(it.id);
   if (e) return e;
   e = document.createElement("div"); e.className = "it"; e.dataset.id = it.id;
+  if (it.type === "text") {                          // a text card: the text is edited in place (double-click)
+    e.classList.add("txt");
+    e.innerHTML = `<div class="tx" spellcheck="false"></div><div class="sel"></div><div class="stem"></div><div class="h rs" data-h="rs"></div><div class="h rt" data-h="rt"></div>`;
+    const t = e.querySelector(".tx");
+    renderText(it, t);
+    t.addEventListener("input", () => { if (editing === it) { readText(it, t); save(); placeFmt(); } });
+    t.addEventListener("paste", ev => {           // pasted as plain text (no foreign styles, pictures or scripts)
+      ev.preventDefault(); const txt = (ev.clipboardData || window.clipboardData).getData("text/plain");
+      document.execCommand("insertText", false, txt);
+    });
+    t.addEventListener("blur", ev => {               // focus moving into the formatting bar (size list, colour pickers) keeps the card in edit mode
+      const to = ev.relatedTarget;
+      if (editing === it && !(to && to.closest && to.closest("#fmt, #pal"))) endEdit();
+    });
+    t.addEventListener("keydown", ev => { if (ev.key === "Escape") { ev.preventDefault(); endEdit(); } });
+    surf.appendChild(e); els.set(it.id, e);
+    return e;
+  }
   const img = document.createElement("img"); img.draggable = false; img.alt = "";
   img.onerror = () => { e.classList.add("broken"); e.textContent = "読み込めません（移動・削除された画像）"; };
   img.src = "/file?path=" + encodeURIComponent(it.path);
@@ -247,14 +327,21 @@ function el(it) {
 const HANDLES = ["tl", "t", "tr", "r", "br", "b", "bl", "l"];
 function paint() {
   items.forEach((it, z) => {
-    const e = el(it), cr = !!crop && crop.it === it, c = it.c || [0, 0, 0, 0];
-    // the box is the visible part (or, while trimming, the whole picture); the picture is placed inside it
-    const bw = cr ? crop.W : it.w * (1 - c[0] - c[2]);
-    const bh = cr ? crop.H : it.ar ? it.w * it.ar * (1 - c[1] - c[3]) : null;
+    const e = el(it), cr = !!crop && crop.it === it, c = it.c || [0, 0, 0, 0], tx = it.type === "text";
+    // the box is the visible part (or, while trimming, the whole picture); the picture is placed inside it. A text card: w wide, as tall as its text
+    const bw = cr ? crop.W : tx ? it.w : it.w * (1 - c[0] - c[2]);
+    const bh = cr ? crop.H : !tx && it.ar ? it.w * it.ar * (1 - c[1] - c[3]) : null;
     // moved with transform (not left/top): no layout, and the browser repaints only what changed
     e.style.width = bw + "px"; e.style.height = bh == null ? "" : bh + "px";
     e.style.zIndex = cr ? 99999 : z + 1;
     e.style.transform = `translate(${cr ? crop.cx : it.x}px,${cr ? crop.cy : it.y}px) translate(-50%,-50%) rotate(${it.r}deg)`;
+    if (tx) {
+      const t = e.querySelector(".tx");
+      t.style.fontSize = (it.fs || 18) + "px";
+      t.style.setProperty("--b", (it.fs || 18) + "px");     // the card's base size: sizes chosen in the text are multiples of this (not of the text around them)
+      e.style.background = it.bg || ""; e.classList.toggle("tint", !!it.bg);
+      if (editing !== it) renderText(it, t);
+    }
     const img = e.querySelector("img"), clip = e.querySelector(".clip");
     if (img) {
       img.style.width = it.w + "px"; img.style.left = (cr ? 0 : -c[0] * it.w) + "px"; img.style.top = (cr || !it.ar ? 0 : -c[1] * it.w * it.ar) + "px";
@@ -262,7 +349,8 @@ function paint() {
       img.style.transform = pr ? `rotate(${pr}deg)` : "";
     }
     if (clip) clip.style.transform = it.fx < 0 ? "scaleX(-1)" : "";
-    e.classList.toggle("on", it.id === selId);
+    e.classList.toggle("on", sel.has(it.id));
+    e.classList.toggle("many", sel.size > 1);
     e.classList.toggle("cropping", cr);
     let ui = e.querySelector(".cropui");
     if (cr) {
@@ -276,12 +364,15 @@ function paint() {
     } else if (ui) ui.remove();
   });
   for (const [id, e] of els) if (!items.some(i => i.id === id)) { e.remove(); els.delete(id); }
-  const has = items.some(i => i.id === selId);
-  ["#bflip", "#bsm", "#blg", "#bfront", "#bback", "#bdel"].forEach(s => $(s).disabled = !has || !!crop);
-  $("#bang").disabled = !has;                         // the angle can be changed while trimming too
+  for (const id of [...sel]) if (!items.some(i => i.id === id)) sel.delete(id);      // pictures that are gone
+  if (selId && !sel.has(selId)) selId = sel.size ? [...sel][0] : null;
+  if (!selId && sel.size) selId = [...sel][0];
+  const has = sel.size > 0, single = sel.size === 1;
+  ["#bsm", "#blg"].forEach(s => $(s).disabled = !has || !!crop);
+  $("#bflip").disabled = !has || !!crop || !selected().some(i => i.type !== "text");      // text cards are not flipped
+  $("#btext").disabled = !!crop;
+  $("#bang").disabled = !single;                      // the angle can be changed while trimming too (one picture at a time)
   showAngle();
-  $("#bcrop").disabled = !has || !!crop || !(cur() && cur().ar);
-  $("#bdup").disabled = !has || !!crop;
   $("#bclear").disabled = !!crop;
   $("#bsaveas").disabled = !!crop || !items.length;
   $("#bsave").disabled = !!crop || !items.length || !(projName && proj.path);
@@ -290,8 +381,9 @@ function paint() {
   $("#bclose").disabled = !!crop || !(items.length || projName);
   $("#cropbar").hidden = !crop;
   paintSlider();
+  paintSelBox();
   $("#empty").hidden = items.length > 0;
-  $("#info").textContent = items.length ? `${items.length}枚` : "";
+  $("#info").textContent = items.length ? `${items.length}枚` + (sel.size > 1 ? `（${sel.size}枚を選択）` : "") : "";
 }
 /* angle slider (only while trimming): a line with a circle, below the frame. The circle sits in the middle at the angle the picture had
    when trimming started; the line covers 45 degrees to each side of it. Dragging turns the picture (the frame stays). */
@@ -346,17 +438,69 @@ function change(fn) { const it = cur(); if (!it) return; fn(it); paint(); save()
 
 /* ---------- adding ---------- */
 let added = 0;
-function addImage(path) {
+function addImage(path, atX, atY) {                 // atX / atY: a board point (where it was dropped); otherwise near the middle of the view
   const id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
-  const cx = (view.scrollLeft + view.clientWidth / 2) / zoom + (added % 8) * 26 - 100;
-  const cy = (view.scrollTop + view.clientHeight / 2) / zoom + (added % 8) * 26 - 100;
+  const cx = atX != null ? atX : (view.scrollLeft + view.clientWidth / 2) / zoom + (added % 8) * 26 - 100;
+  const cy = atY != null ? atY : (view.scrollTop + view.clientHeight / 2) / zoom + (added % 8) * 26 - 100;
   added++;
   const it = { id, path, x: Math.round(cx), y: Math.round(cy), w: 320, r: 0, fx: 1 };
-  items.push(it); selId = id; paint(); save();
+  items.push(it); selectOnly(id); paint(); save();
   const probe = new Image();          // start at the picture's own size, but not bigger than 360px
   probe.onload = () => { it.w = Math.min(probe.naturalWidth, 360); it.ar = probe.naturalHeight / probe.naturalWidth; paint(); save(); };
   probe.src = "/file?path=" + encodeURIComponent(path);
 }
+/* Drag & drop from a browser or from Explorer: the picture is saved in the app folder ("images", via /api/board/drop) and
+   put where it was dropped. A picture from another site that the page cannot read is fetched by the server (/api/board/drop-url).
+   A picture of this app's own search page (its /img/N or /thumb/N address) is put on the board as it is, without a copy. */
+async function postJson(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || "取り込めませんでした");
+  return d;
+}
+async function dropBytes(blob) {
+  const r = await fetch("/api/board/drop", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || "取り込めませんでした");
+  return d.path;
+}
+async function dropUrl(url) {
+  const u = new URL(url, location.href);
+  if (u.origin === location.origin) {                         // this app's own picture: no copy
+    const m = u.pathname.match(/^\/(?:img|thumb)\/(\d+)/);
+    if (m) { const d = await (await fetch("/api/image/" + m[1])).json(); if (d.path) return d.path; }
+    if (u.pathname === "/file") return u.searchParams.get("path");
+  }
+  if (u.protocol === "data:" || u.protocol === "blob:") return dropBytes(await (await fetch(u.href)).blob());
+  return (await postJson("/api/board/drop-url", { url: u.href })).path;
+}
+function droppedUrl(dt) {                                    // the picture's address in a drag from a web page
+  const html = dt.getData("text/html");
+  if (html) { const m = html.match(/<img[^>]+src\s*=\s*["']([^"']+)["']/i); if (m) return m[1].replace(/&amp;/g, "&"); }
+  const list = (dt.getData("text/uri-list") || "").split(/\r?\n/).filter(l => l && !l.startsWith("#"));
+  return list[0] || "";
+}
+let dragDepth = 0;
+view.addEventListener("dragenter", e => { if (crop) return; e.preventDefault(); dragDepth++; view.classList.add("dropping"); });
+view.addEventListener("dragover", e => { if (crop) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+view.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; view.classList.remove("dropping"); } });
+view.addEventListener("drop", async e => {
+  e.preventDefault(); dragDepth = 0; view.classList.remove("dropping");
+  if (crop || !ready) return;
+  const vr = view.getBoundingClientRect();
+  const bx = (e.clientX - vr.left + view.scrollLeft) / zoom, by = (e.clientY - vr.top + view.scrollTop) / zoom;
+  const files = [...e.dataTransfer.files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i.test(f.name));
+  const url = files.length ? "" : droppedUrl(e.dataTransfer);
+  const jobs = files.length ? files.map(f => () => dropBytes(f)) : url ? [() => dropUrl(url)] : [];
+  if (!jobs.length) { showProj("画像が見つかりませんでした", 4000); return; }
+  showProj(jobs.length > 1 ? `${jobs.length}枚を取り込んでいます…` : "取り込んでいます…");
+  let k = 0, failed = "";
+  for (const job of jobs) {
+    try { const path = await job(); if (path) { addImage(path, bx + k * 30, by + k * 30); k++; } }
+    catch (err) { failed = err.message || "取り込めませんでした"; }
+  }
+  showProj(failed ? failed : k > 1 ? `${k}枚を貼りました（images フォルダに保存）` : "貼りました（images フォルダに保存）", 4000);
+});
 /* Pictures sent from the search page wait in its list (parent.boardInbox) until this tab is visible and the saved board is loaded. */
 function takeInbox() {
   if (!ready || !view.clientWidth) return;   // not loaded yet / hidden (another tab is showing): wait, so pictures land in the middle of the view
@@ -370,7 +514,369 @@ addEventListener("storage", e => {
 
 /* ---------- mouse ---------- */
 let drag = null;
+/* Right-drag: a box; every picture it touches is selected (with Shift or Ctrl: added to the selection). */
+const band = document.createElement("div"); band.id = "band"; band.hidden = true; document.body.appendChild(band);
+function bandRect(e) { return { l: Math.min(drag.sx, e.clientX), t: Math.min(drag.sy, e.clientY), r: Math.max(drag.sx, e.clientX), b: Math.max(drag.sy, e.clientY) }; }
+function bandMove(e) {
+  const b = bandRect(e);
+  Object.assign(band.style, { left: b.l + "px", top: b.t + "px", width: b.r - b.l + "px", height: b.b - b.t + "px" });
+  band.hidden = false;
+  const hits = items.filter(it => { const el = els.get(it.id); if (!el) return false; const q = el.getBoundingClientRect();
+                                    return q.right >= b.l && q.left <= b.r && q.bottom >= b.t && q.top <= b.b; }).map(it => it.id);
+  sel = withGroups([...drag.base, ...hits]);
+  selId = sel.has(selId) ? selId : (hits[hits.length - 1] || [...sel][0] || null);
+  paint();
+}
+/* No browser menu on the board, on our own menu, on the formatting bar or on the top bar (the right button is ours there).
+   Text boxes (the angle, names in dialogs) keep the browser menu, for copy / paste. */
+document.addEventListener("contextmenu", e => {         // no browser menu anywhere on the board page (text boxes keep it)
+  if (e.target.closest && e.target.closest("input:not([type=color]), textarea")) return;
+  e.preventDefault();
+});
+/* groups: pictures / cards with the same g are selected (and so moved) together */
+const groupOf = it => (it && it.g ? items.filter(i => i.g === it.g) : it ? [it] : []);
+function withGroups(ids) {
+  const out = new Set(ids), gs = new Set(items.filter(i => out.has(i.id) && i.g).map(i => i.g));
+  for (const i of items) if (i.g && gs.has(i.g)) out.add(i.id);
+  return out;
+}
+function selectWith(it) { selectOnly(it.id); for (const m of groupOf(it)) sel.add(m.id); }
+function groupSel() { const list = selected(); if (list.length < 2) return; const g = newId(); list.forEach(i => { i.g = g; }); paint(); save(); }
+function ungroupSel() { const list = selected(); if (!list.some(i => i.g)) return; list.forEach(i => { delete i.g; }); paint(); save(); }
+/* The frame around everything selected (2 or more; solid when they are one group). Drawn in board coordinates inside #surf. */
+const selbox = document.createElement("div"); selbox.id = "selbox"; surf.appendChild(selbox);
+selbox.innerHTML = `<div class="gh" data-h="grs" title="ドラッグで、選んだもの全体の大きさを変えます"></div>`;
+const gh = selbox.firstChild;
+function paintSelBox() {
+  const list = crop ? [] : selected();
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  if (list.length > 1) for (const it of list) {
+    const e = els.get(it.id); if (!e) continue;
+    const q = e.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom);
+  }
+  if (!isFinite(l)) { selbox.style.display = "none"; return; }
+  const o = surf.getBoundingClientRect(), pad = 8;              // screen pixels
+  Object.assign(selbox.style, { display: "block", left: (l - o.left - pad) / zoom + "px", top: (t - o.top - pad) / zoom + "px",
+                                width: (r - l + pad * 2) / zoom + "px", height: (b - t + pad * 2) / zoom + "px", borderWidth: 1.5 / zoom + "px" });
+  Object.assign(gh.style, { width: 14 / zoom + "px", height: 14 / zoom + "px", borderWidth: 1 / zoom + "px" });
+  selbox.classList.toggle("grp", !!list[0].g && list.every(i => i.g === list[0].g));
+}
+/* the right-click menu (on a picture / card): what used to be on the bar */
+const ctx = document.createElement("div"); ctx.id = "ctx"; ctx.hidden = true; ctx.setAttribute("role", "menu"); document.body.appendChild(ctx);
+function menuClose() { ctx.hidden = true; }
+function openMenu(x, y) {
+  const list = selected(); if (!list.length) return;
+  const one = list.length === 1 ? list[0] : null;
+  const oneGroup = list.length > 1 && !!list[0].g && list.every(i => i.g === list[0].g);
+  const en = one && one.type === "text" ? [["文字を編集", () => startEdit(one), false, "ダブルクリック"], "-"] : [];
+  en.push(["最前面へ", toFront], ["最背面へ", toBack], "-",
+              ["トリミング", startCrop, !(one && one.type !== "text" && one.ar)], ["複製", duplicate]);
+  const grp = [];
+  if (list.length > 1 && !oneGroup) grp.push(["グループ化", groupSel, false, "Ctrl+G"]);
+  if (list.some(i => i.g)) grp.push(["グループ解除", ungroupSel, false, "Ctrl+Shift+G"]);
+  if (grp.length) en.push("-", ...grp);
+  if (list.length > 1) en.push("-", "#きれいに並べる", ["格子状に並べる", () => arrange("grid"), false, "", "sub"], ["横一列に並べる", () => arrange("row"), false, "", "sub"],
+                                ["縦一列に並べる", () => arrange("col"), false, "", "sub"], ["高さをそろえて並べる", () => arrange("height"), false, "", "sub"]);
+  en.push("-", ["外す", removeSel, false, "Delete"]);
+  ctx.innerHTML = "";
+  for (const m of en) {
+    if (m === "-") { ctx.appendChild(document.createElement("hr")); continue; }
+    if (typeof m === "string" && m[0] === "#") { const h = document.createElement("div"); h.className = "head"; h.textContent = m.slice(1); ctx.appendChild(h); continue; }
+    const [label, fn, off, key, cls] = m, b = document.createElement("button");
+    if (cls) b.className = cls;
+    b.setAttribute("role", "menuitem"); b.disabled = !!off;
+    b.innerHTML = `<span>${label}</span>` + (key ? `<span class="k">${key}</span>` : "");
+    b.onclick = () => { menuClose(); fn(); };
+    ctx.appendChild(b);
+  }
+  ctx.hidden = false;
+  ctx.style.left = Math.max(4, Math.min(x, innerWidth - ctx.offsetWidth - 4)) + "px";
+  ctx.style.top = Math.max(4, Math.min(y, innerHeight - ctx.offsetHeight - 4)) + "px";
+}
+document.addEventListener("pointerdown", e => { if (!ctx.hidden && !e.target.closest("#ctx")) menuClose(); }, true);
+view.addEventListener("scroll", menuClose, { passive: true });
+addEventListener("blur", menuClose);
+/* Rich text in a card is kept as html, cleaned to a short list of tags and styles before it is stored or shown
+   (a board file from someone else must not be able to run scripts). "text" keeps the plain text as well. */
+const TAGS = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "BR", "DIV", "P", "SPAN", "UL", "OL", "LI", "FONT"]);
+const STYLES = ["color", "background-color", "font-size", "text-align", "font-weight", "font-style", "text-decoration", "text-decoration-line"];
+function cleanHtml(html) {
+  const doc = new DOMParser().parseFromString("<div>" + (html || "") + "</div>", "text/html");
+  const walk = node => {
+    for (const c of [...node.childNodes]) {
+      if (c.nodeType === 3) continue;
+      if (c.nodeType !== 1) { c.remove(); continue; }
+      if (!TAGS.has(c.tagName)) {
+        if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|IMG|SVG|MATH|LINK|META|TEMPLATE|VIDEO|AUDIO|CANVAS|INPUT|TEXTAREA|SELECT|BUTTON|FORM)$/.test(c.tagName)) { c.remove(); continue; }
+        walk(c); c.replaceWith(...c.childNodes); continue;               // unknown wrapper: keep its text
+      }
+      const keep = [];
+      for (const p of STYLES) { const v = c.style.getPropertyValue(p); if (v && !/url\(|expression|javascript:/i.test(v)) keep.push(p + ":" + v); }
+      const fc = c.tagName === "FONT" ? c.getAttribute("color") : null;
+      for (const a of [...c.attributes]) c.removeAttribute(a.name);
+      if (keep.length) c.setAttribute("style", keep.join(";"));
+      if (fc && /^#?[0-9a-z]{3,20}$/i.test(fc)) c.style.color = fc;
+      walk(c);
+    }
+  };
+  const root = doc.body.firstChild; walk(root);
+  return root.innerHTML.slice(0, 100000);
+}
+const shown = new WeakMap();                       // what a card element shows now (so painting does not reset it needlessly)
+function renderText(it, t) {
+  const key = it.html != null ? "h" + it.html : "t" + (it.text || "");
+  if (shown.get(t) === key) return;
+  if (it.html != null) t.innerHTML = cleanHtml(it.html); else t.textContent = it.text || "";
+  shown.set(t, key);
+}
+function readText(it, t) {
+  it.html = cleanHtml(t.innerHTML).replace(/\u200B/g, ""); it.text = t.innerText.replace(/\u200B/g, "").replace(/\n+$/, "");
+  shown.set(t, "h" + it.html);
+}
+/* text cards: double-click (or the menu's 文字を編集) to type; a click elsewhere (or Esc) ends typing */
+let editing = null, lastTap = null;
+function startEdit(it) {
+  if (editing && editing !== it) endEdit();
+  const e = els.get(it.id); if (!e) return;
+  const t = e.querySelector(".tx");
+  editing = it; selectOnly(it.id); e.classList.add("editing");
+  t.contentEditable = "true";
+  try { document.execCommand("styleWithCSS", false, true); } catch (x) {}
+  t.focus();
+  const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  paint(); showFmt();
+}
+function endEdit() {
+  if (!editing) return;
+  const it = editing, e = els.get(it.id); editing = null;
+  if (e) { const t = e.querySelector(".tx"); readText(it, t); t.contentEditable = "false"; e.classList.remove("editing"); t.blur(); }
+  fmt.hidden = true; pal.hidden = true;
+  paint(); save();
+}
+/* the formatting bar above the card being edited */
+const fmt = document.createElement("div"); fmt.id = "fmt"; fmt.hidden = true; document.body.appendChild(fmt);
+const CARD_COLORS = [["", "色なし"], ["#fff3a8", "黄"], ["#d6ecff", "青"], ["#ffd9df", "赤"], ["#d9f2d0", "緑"], ["#e8e0ff", "紫"]];
+fmt.innerHTML = `
+  <button data-c="bold" title="太字（Ctrl+B）"><b>B</b></button>
+  <button data-c="italic" title="斜体（Ctrl+I）"><i>I</i></button>
+  <button data-c="underline" title="下線（Ctrl+U）"><u>U</u></button>
+  <button data-c="strikeThrough" title="取り消し線"><s>S</s></button>
+  <span class="sep"></span>
+  <select data-size title="選んだ文字の大きさ（文字を選んでいないときは、このあと入力する文字の大きさ）"><option value="">文字サイズ</option><option value="0.75">小</option><option value="1">標準</option><option value="1.35">大</option><option value="1.8">特大</option><option value="2.6">見出し</option></select>
+  <button class="colb" data-pal="fore" title="文字の色（よく使う色 / その他の色）"><span>A</span><span class="chip" id="fcbar" style="background:#d33"></span>▾</button>
+  <button class="colb" data-pal="hilite" title="マーカー（文字の背景の色）"><span>▍</span><span class="chip" id="fhbar" style="background:#ffe066"></span>▾</button>
+  <span class="sep"></span>
+  <button data-c="justifyLeft" title="左揃え">≡◂</button>
+  <button data-c="justifyCenter" title="中央揃え">≡</button>
+  <button data-c="justifyRight" title="右揃え">▸≡</button>
+  <span class="sep"></span>
+  <button data-c="insertUnorderedList" title="箇条書き">• ―</button>
+  <button data-c="insertOrderedList" title="番号付きの箇条書き">1.</button>
+  <span class="sep"></span>
+  ${CARD_COLORS.map(([c, n]) => `<button class="sw" data-bg="${c}" title="カードの色: ${n}" style="background:${c || "var(--panel)"}"></button>`).join("")}
+  <span class="sep"></span>
+  <button data-c="removeFormat" title="選んだ文字の書式を消す">書式を消す</button>
+  <button data-done title="入力を終える（Esc）">完了</button>`;
+fmt.addEventListener("pointerdown", e => { if (!e.target.closest("select, input")) e.preventDefault(); });     // keep the caret in the card
+function cardText() { return editing && els.get(editing.id) ? els.get(editing.id).querySelector(".tx") : null; }
+function afterFormat() { const t = cardText(); if (t) { readText(editing, t); save(); } keepRange(); updateFmt(); placeFmt(); }   // keepRange now: the next format must use the new nodes
+fmt.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || !editing) return;
+  const t = cardText(); if (!t) return;
+  if (b.hasAttribute("data-done")) { endEdit(); return; }
+  if (b.dataset.bg !== undefined) { editing.bg = b.dataset.bg; paint(); save(); t.focus(); return; }
+  if (b.dataset.pal) { if (!pal.hidden && palKind === b.dataset.pal) pal.hidden = true; else openPal(b.dataset.pal, b); return; }
+  t.focus(); document.execCommand(b.dataset.c, false, null); afterFormat();
+});
+let savedRange = null;                             // the selection, kept while a colour picker / size list has the focus
+function keepRange() { const s = getSelection(); const t = cardText(); if (t && s.rangeCount && t.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); }
+function restoreRange() { const t = cardText(); if (!t) return; t.focus(); if (savedRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); } }
+document.addEventListener("selectionchange", () => { if (editing) { keepRange(); updateFmt(); } });      // (only a selection inside the card is kept)
+/* colours: a palette of presets under the A / marker buttons; "その他の色…" opens the free colour picker (applied when it is closed) */
+/* The presets are the person's own: + adds one, right-click removes one, a long press then a drag moves one. They are kept in
+   the app folder (palette.json, via /api/board/palette) and shared by every board. The marker's "なし" is always last. */
+let PRESETS = { fore: ["#1d1d1d", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"],
+                hilite: ["#ffe066", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#e5dbff", "#ffd8a8"] };
+fetch("/api/board/palette", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(d => { if (d && Array.isArray(d.fore) && Array.isArray(d.hilite)) PRESETS = d; }).catch(() => {});
+let palSaveTimer = null;
+function savePalette() {
+  clearTimeout(palSaveTimer);
+  palSaveTimer = setTimeout(() => fetch("/api/board/palette", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(PRESETS) }).catch(() => {}), 200);
+}
+const pal = document.createElement("div"); pal.id = "pal"; pal.hidden = true; document.body.appendChild(pal);
+let palKind = null;
+function applyColor(kind, c) {
+  if (!editing) return;
+  restoreRange();
+  document.execCommand(kind === "fore" ? "foreColor" : "hiliteColor", false, c || "transparent");
+  if (c) $(kind === "fore" ? "#fcbar" : "#fhbar").style.background = c;
+  afterFormat();
+}
+function renderPal() {
+  const kind = palKind, list = PRESETS[kind];
+  pal.innerHTML = `<div class="grid">${list.map((c, i) => `<button data-i="${i}" title="${c}（右クリックで削除・長押しで並べ替え）" style="background:${c}"></button>`).join("")}` +
+    (kind === "hilite" ? `<button data-none class="none" title="マーカーを消す"></button>` : "") +
+    `<button class="add" data-add title="この一覧に色を登録する">＋</button></div>
+    <div class="addrow" hidden>
+      <label class="pick" title="色を選ぶ"><input type="color" value="${kind === "fore" ? "#dd3333" : "#ffe066"}"></label>
+      <input class="hex" type="text" maxlength="7" spellcheck="false" value="${kind === "fore" ? "#dd3333" : "#ffe066"}" title="色の番号（#rrggbb）。Enter でも登録">
+      <button class="ok" title="この色を登録する">✓</button><button class="cancel" title="登録しない">✕</button>
+    </div>
+    <label class="more" title="登録せずに、自由な色を付ける">その他の色…<input type="color" value="${kind === "fore" ? "#dd3333" : "#ffe066"}"></label>
+    <div class="hint">右クリックで削除、長押ししてドラッグで並べ替え</div>`;
+  const row = pal.querySelector(".addrow"), pick = row.querySelector(".pick input"), hex = row.querySelector(".hex");
+  const paint1 = c => { row.querySelector(".pick").style.background = c; };
+  paint1(pick.value);
+  pick.addEventListener("input", () => { hex.value = pick.value; hex.classList.remove("bad"); paint1(pick.value); });
+  hex.addEventListener("input", () => { const ok = /^#[0-9a-fA-F]{6}$/.test(hex.value.trim()); hex.classList.toggle("bad", !ok); if (ok) { pick.value = hex.value.trim().toLowerCase(); paint1(pick.value); } });
+  const register = () => {                                                   // ✓: add it to this list (it is used with a click, like the others)
+    const c = hex.value.trim().toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(c)) { hex.classList.add("bad"); hex.focus(); return; }
+    if (!PRESETS[kind].includes(c)) { PRESETS[kind].push(c); savePalette(); }
+    renderPal();
+  };
+  hex.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); register(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); row.hidden = true; } });
+  row.querySelector(".ok").addEventListener("click", register);
+  row.querySelector(".cancel").addEventListener("click", () => { row.hidden = true; });
+  pal.querySelector("[data-add]").addEventListener("click", () => { row.hidden = !row.hidden; });
+  pal.querySelector(".more input").addEventListener("change", e => { applyColor(kind, e.target.value); pal.hidden = true; });
+}
+function openPal(kind, btn) {
+  palKind = kind; renderPal();
+  pal.hidden = false;
+  const q = btn.getBoundingClientRect();
+  pal.style.left = Math.max(4, Math.min(q.left, innerWidth - pal.offsetWidth - 4)) + "px";
+  pal.style.top = Math.min(q.bottom + 4, innerHeight - pal.offsetHeight - 4) + "px";
+}
+/* on a preset: a click uses it; a long press (0.35 s) lifts it and a drag moves it; right-click removes it */
+let hold = null;
+pal.addEventListener("pointerdown", e => {
+  if (!e.target.closest("input, label")) e.preventDefault();                // keep the caret in the card
+  const b = e.target.closest("button[data-i]"); if (!b || e.button !== 0) return;
+  hold = { i: +b.dataset.i, x: e.clientX, y: e.clientY, dragging: false, moved: false };
+  hold.timer = setTimeout(() => { if (!hold || hold.moved) return; hold.dragging = true; pal.classList.add("dragging"); b.classList.add("lift"); }, 350);
+  pal.setPointerCapture(e.pointerId);
+});
+pal.addEventListener("pointermove", e => {
+  if (!hold) return;
+  if (!hold.dragging) { if (Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 6) { hold.moved = true; clearTimeout(hold.timer); } return; }
+  let to = hold.i, best = Infinity;                                           // the preset whose centre is nearest the pointer
+  pal.querySelectorAll(".grid button[data-i]").forEach(t => { const q = t.getBoundingClientRect(), d = Math.hypot(e.clientX - (q.left + q.width / 2), e.clientY - (q.top + q.height / 2)); if (d < best) { best = d; to = +t.dataset.i; } });
+  if (to !== hold.i) {
+    const list = PRESETS[palKind]; const [c] = list.splice(hold.i, 1); list.splice(to, 0, c); hold.i = to;
+    renderPal(); pal.querySelector(`.grid button[data-i="${to}"]`).classList.add("lift");
+  }
+});
+function endHold(cancel) {
+  if (!hold) return;
+  clearTimeout(hold.timer); const h = hold; hold = null; pal.classList.remove("dragging");
+  if (h.dragging) { savePalette(); renderPal(); return; }
+  if (cancel || h.moved) return;
+  applyColor(palKind, PRESETS[palKind][h.i]); pal.hidden = true;
+}
+pal.addEventListener("pointerup", () => endHold(false));
+pal.addEventListener("pointercancel", () => endHold(true));
+pal.addEventListener("click", e => { if (e.target.closest("button[data-none]")) { applyColor(palKind, ""); pal.hidden = true; } });
+pal.addEventListener("contextmenu", e => {                                   // right-click: remove that preset
+  e.preventDefault();
+  const b = e.target.closest("button[data-i]"); if (!b) return;
+  PRESETS[palKind].splice(+b.dataset.i, 1); savePalette(); renderPal();
+});
+document.addEventListener("pointerdown", e => { if (!pal.hidden && !e.target.closest("#pal, button[data-pal]")) pal.hidden = true; }, true);
+fmt.querySelector("[data-size]").addEventListener("change", e => {
+  const v = e.target.value; e.target.value = ""; if (!v) return;
+  restoreRange();
+  const t = cardText(); if (!t) return;
+  /* A size is a multiple of the card's base size (--b), never of the text around it: so 標準 inside big text is back to normal,
+     and choosing again (大 -> 小 -> 標準) always gives that size. */
+  const size = "calc(var(--b) * " + v + ")";
+  const sl = getSelection();
+  if (sl.rangeCount && sl.getRangeAt(0).collapsed && t.contains(sl.anchorNode)) {       // nothing selected: what is typed next gets this size
+    const r = sl.getRangeAt(0);
+    const host = sl.anchorNode.nodeType === 3 ? sl.anchorNode.parentNode : sl.anchorNode;
+    if (host && host !== t && host.tagName === "SPAN" && host.textContent === "\u200B") {   // a size was just chosen here and nothing typed yet: change it
+      host.style.fontSize = size; afterFormat(); return;
+    }
+    const sp = document.createElement("span");
+    sp.style.fontSize = size; sp.textContent = "\u200B";
+    r.insertNode(sp);
+    const r2 = document.createRange(); r2.setStart(sp.firstChild, 1); r2.collapse(true);
+    sl.removeAllRanges(); sl.addRange(r2);
+    afterFormat(); return;
+  }
+  document.execCommand("fontSize", false, "7");                  // marks the selection; then turned into a relative size
+  const made = [];
+  t.querySelectorAll('font[size="7"]').forEach(f => { const sp = document.createElement("span"); sp.style.fontSize = size; sp.append(...f.childNodes); f.replaceWith(sp); made.push(sp); });
+  t.querySelectorAll("span").forEach(sp => { if (sp.style.fontSize === "xxx-large" || sp.style.fontSize === "-webkit-xxx-large") { sp.style.fontSize = size; made.push(sp); } });
+  for (const sp of made) sp.querySelectorAll("[style]").forEach(d => d.style.removeProperty("font-size"));   // sizes inside the selection give way to the new one
+  afterFormat();
+});
+function updateFmt() {
+  if (fmt.hidden) return;
+  for (const b of fmt.querySelectorAll("button[data-c]")) {
+    let on = false; try { on = document.queryCommandState(b.dataset.c); } catch (x) {}
+    b.classList.toggle("on", on && b.dataset.c !== "removeFormat");
+  }
+  for (const b of fmt.querySelectorAll("button[data-bg]")) b.classList.toggle("on", (editing && (editing.bg || "")) === b.dataset.bg);
+}
+function placeFmt() {
+  if (fmt.hidden || !editing) return;
+  const e = els.get(editing.id); if (!e) return;
+  const q = e.getBoundingClientRect(), bar = $("#bar").getBoundingClientRect();
+  let top = q.top - fmt.offsetHeight - 8;
+  if (top < bar.bottom + 4) top = Math.min(q.bottom + 8, innerHeight - fmt.offsetHeight - 4);
+  fmt.style.top = Math.max(bar.bottom + 4, top) + "px";
+  fmt.style.left = Math.max(8, Math.min(q.left, innerWidth - fmt.offsetWidth - 8)) + "px";
+}
+function showFmt() { fmt.hidden = false; updateFmt(); placeFmt(); }
+view.addEventListener("scroll", placeFmt, { passive: true });
+function addText(bx, by) {
+  const it = { id: newId(), type: "text", text: "", x: Math.round(bx), y: Math.round(by), w: 240, r: 0, fs: 18 };
+  items.push(it); selectOnly(it.id); paint(); save();
+  startEdit(it);
+}
+sizer.addEventListener("dblclick", e => {
+  const box = e.target.closest(".it.txt"); if (!box || crop) return;
+  const it = items.find(i => i.id === box.dataset.id); if (it && editing !== it) startEdit(it);
+});
+/* the text-card tool on the bar: drag it onto the board (a click puts a card in the middle of the view) */
+(function textTool() {
+  const b = $("#btext"); let ghost = null, start = null;
+  b.addEventListener("pointerdown", e => { if (crop || e.button !== 0) return; start = { x: e.clientX, y: e.clientY }; b.setPointerCapture(e.pointerId); e.preventDefault(); });
+  b.addEventListener("pointermove", e => {
+    if (!start) return;
+    if (!ghost && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) { ghost = document.createElement("div"); ghost.id = "ghost"; ghost.textContent = "文字カード"; document.body.appendChild(ghost); }
+    if (ghost) { ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px"; }
+  });
+  const finish = (e, cancel) => {
+    if (!start) return;
+    const dragged = !!ghost; if (ghost) { ghost.remove(); ghost = null; } start = null;
+    if (cancel) return;
+    const vr = view.getBoundingClientRect();
+    if (!dragged) addText((view.scrollLeft + view.clientWidth / 2) / zoom, (view.scrollTop + view.clientHeight / 2) / zoom);
+    else if (e.clientX >= vr.left && e.clientX <= vr.right && e.clientY >= vr.top && e.clientY <= vr.bottom)
+      addText((e.clientX - vr.left + view.scrollLeft) / zoom, (e.clientY - vr.top + view.scrollTop) / zoom);
+  };
+  b.addEventListener("pointerup", e => finish(e, false));
+  b.addEventListener("pointercancel", e => finish(e, true));
+})();
 sizer.addEventListener("pointerdown", e => {
+  if (editing && !e.target.closest(".it.txt.editing")) endEdit();
+  if (e.button === 0 && e.target.closest(".it.txt.editing")) return;      // typing in a text card: the caret moves, the card does not
+  if (e.button === 2) {                                // right button: a click opens the menu, a drag draws the selection box
+    if (crop) return;
+    e.preventDefault();
+    const on = e.target.closest(".it");
+    drag = { mode: "right", sx: e.clientX, sy: e.clientY, on: on ? on.dataset.id : null, add: e.shiftKey || e.ctrlKey };
+    sizer.setPointerCapture(e.pointerId); return;
+  }
+  if (e.target === gh && !crop) {                      // the frame's corner handle: everything selected grows / shrinks together
+    const list = selected(), o = surf.getBoundingClientRect(), q = selbox.getBoundingClientRect();
+    drag = { mode: "gscale", ax: q.left, ay: q.top, axb: (q.left - o.left) / zoom, ayb: (q.top - o.top) / zoom,
+             d0: Math.hypot(e.clientX - q.left, e.clientY - q.top) || 1, start: list.map(i => [i, i.x, i.y, i.w, i.fs || 18]) };
+    sizer.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   if (crop && e.target.closest("#aslider")) {          // the angle slider
     sizer.setPointerCapture(e.pointerId); e.preventDefault(); slideStart(e); return;
   }
@@ -384,13 +890,34 @@ sizer.addEventListener("pointerdown", e => {
     if (ch || box) return;
   }
   if (!box) {            // empty board: deselect, and dragging pans the board
-    if (!crop) { selId = null; paint(); }
+    if (!crop && !(e.shiftKey || e.ctrlKey)) { selectOnly(null); paint(); }
     drag = { mode: "pan", sx: e.clientX, sy: e.clientY, sl: view.scrollLeft, st: view.scrollTop };
     sizer.setPointerCapture(e.pointerId); sizer.style.cursor = "grabbing";
     e.preventDefault(); return;
   }
   const it = items.find(i => i.id === box.dataset.id); if (!it) return;
-  selId = it.id; paint();
+  if (it.type === "text" && !(e.shiftKey || e.ctrlKey) && !(e.target.dataset && e.target.dataset.h)) {      // two clicks on a card: edit its text
+    const now = performance.now();
+    if (lastTap && lastTap.id === it.id && now - lastTap.t < 450 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 8) {
+      lastTap = null; e.preventDefault(); startEdit(it); return;
+    }
+    lastTap = { id: it.id, t: now, x: e.clientX, y: e.clientY };
+  } else lastTap = null;
+  if (e.shiftKey || e.ctrlKey) {                      // Shift / Ctrl + click: add or take out one picture (a group as a whole)
+    const on = sel.has(it.id);
+    for (const m of groupOf(it)) { if (on) sel.delete(m.id); else sel.add(m.id); }
+    selId = sel.has(it.id) ? it.id : ([...sel][0] || null);
+    paint(); e.preventDefault(); return;
+  }
+  const h0 = e.target.dataset && e.target.dataset.h;
+  const was = sel.has(it.id);                         // already selected before this click (then a click picks it out of its group)
+  if (!was) selectWith(it);                           // a picture in a group brings its whole group
+  if (sel.size > 1 && !h0) {                          // several selected: they all move together
+    selId = it.id;
+    drag = { mode: "group", it, was, sx: e.clientX, sy: e.clientY, moved: false, start: selected().map(i => [i, i.x, i.y]) };
+    sizer.setPointerCapture(e.pointerId); e.preventDefault(); paint(); return;
+  }
+  selectOnly(it.id); paint();
   const rc = box.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
   const h = e.target.dataset && e.target.dataset.h;
   drag = { it, mode: h || "mv", sx: e.clientX, sy: e.clientY, x0: it.x, y0: it.y, w0: it.w, cx, cy, d0: Math.hypot(e.clientX - cx, e.clientY - cy) || 1 };
@@ -400,6 +927,27 @@ sizer.addEventListener("pointerdown", e => {
 sizer.addEventListener("pointermove", e => {
   if (!drag) return;
   if (drag.mode === "slide") { if (crop) slideMove(e); return; }
+  if (drag.mode === "right") {                       // the right button moved: it is a selection box, not a click
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) <= 4) return;
+    drag.mode = "band"; drag.base = drag.add ? new Set(sel) : new Set();
+  }
+  if (drag.mode === "band") { bandMove(e); return; }
+  if (drag.mode === "gscale") {                       // scaled around the frame's top-left corner: sizes and distances together
+    let f = Math.hypot(e.clientX - drag.ax, e.clientY - drag.ay) / drag.d0;
+    f = Math.max(0.05, Math.min(20, f));
+    for (const [i, x0, y0, w0, fs0] of drag.start) {
+      i.x = Math.round(drag.axb + (x0 - drag.axb) * f); i.y = Math.round(drag.ayb + (y0 - drag.ayb) * f);
+      i.w = Math.max(20, Math.min(8000, Math.round(w0 * f)));
+      if (i.type === "text") i.fs = Math.max(6, Math.min(400, Math.round(fs0 * f * 10) / 10));
+    }
+    paint(); return;
+  }
+  if (drag.mode === "group") {
+    const dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
+    for (const [i, x0, y0] of drag.start) { i.x = Math.round(x0 + dx); i.y = Math.round(y0 + dy); }
+    paint(); return;
+  }
   if (drag.mode === "pan") { view.scrollLeft = drag.sl - (e.clientX - drag.sx); view.scrollTop = drag.st - (e.clientY - drag.sy); return; }
   if (drag.mode === "crop") {
     const a = -crop.it.r * Math.PI / 180, dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
@@ -421,9 +969,23 @@ sizer.addEventListener("pointermove", e => {
   }
   paint();
 });
-const endDrag = () => { if (drag) { if (drag.mode !== "pan" && drag.mode !== "slide" && drag.mode !== "crop") save(); drag = null; sizer.style.cursor = ""; } };
+const endDrag = e => {
+  if (!drag) return;
+  if (drag.mode === "right") {                         // a right-click: the menu for the picture / card under the pointer
+    const it = drag.on && items.find(i => i.id === drag.on);
+    if (it) { if (!sel.has(it.id)) selectWith(it); paint(); openMenu(e.clientX, e.clientY); }
+  }
+  else if (drag.mode === "band") band.hidden = true;
+  else if (drag.mode === "group" && !drag.moved) {    // a plain click on one of several: just that one. In a group: the first click
+    if (!drag.it.g || drag.was) selectOnly(drag.it.id);  // selects the group, a second click picks this one picture out of it
+    else selectWith(drag.it);                            // (its own size, turn, flip ... ; it stays in the group)
+    paint();
+  }
+  else if (drag.mode !== "pan" && drag.mode !== "slide" && drag.mode !== "crop") save();
+  drag = null; sizer.style.cursor = "";
+};
 sizer.addEventListener("pointerup", endDrag);
-sizer.addEventListener("pointercancel", endDrag);
+sizer.addEventListener("pointercancel", e => { if (drag && drag.mode === "right") { drag = null; return; } endDrag(e); });
 /* the wheel zooms the whole board around the pointer (a picture's own size: corner handle or the buttons) */
 function setZoom(z, mx, my) {
   z = Math.max(0.1, Math.min(4, z));
@@ -503,21 +1065,25 @@ function endCrop(apply) {
   }
   crop = null; paint(); if (apply) save();
 }
-$("#bcrop").onclick = startCrop;
-$("#bdup").onclick = () => {                 // a copy just above the original, a little to the lower right, and selected
-  const it = cur(); if (!it || crop) return;
-  const copy = JSON.parse(JSON.stringify(it));
-  copy.id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
-  copy.x += 30; copy.y += 30;
-  items.splice(items.indexOf(it) + 1, 0, copy);
-  selId = copy.id; paint(); save();
-};
+function duplicate() {                     // copies just above the originals, a little to the lower right, and selected (copied groups stay groups)
+  if (!sel.size || crop) return;
+  const copies = [], gmap = new Map();
+  for (const it of selected()) {
+    const copy = JSON.parse(JSON.stringify(it));
+    copy.id = newId(); copy.x += 30; copy.y += 30;
+    if (copy.g) { if (!gmap.has(copy.g)) gmap.set(copy.g, newId()); copy.g = gmap.get(copy.g); }
+    items.splice(items.indexOf(it) + 1, 0, copy); copies.push(copy.id);
+  }
+  sel = new Set(copies); selId = copies[copies.length - 1]; paint(); save();
+}
 $("#cdone").onclick = () => endCrop(true);
 $("#ccancel").onclick = () => endCrop(false);
 $("#creset").onclick = () => { if (crop) { crop.dl = crop.dt = crop.dr = crop.db = 0; paint(); } };
 
 /* ---------- buttons and keys ---------- */
-$("#bflip").onclick = () => change(it => { it.fx = -it.fx; });
+/* flip / smaller / bigger work on every selected picture */
+function changeAll(fn) { const list = selected(); if (!list.length) return; list.forEach(fn); paint(); save(); }
+$("#bflip").onclick = () => changeAll(it => { if (it.type !== "text") it.fx = -it.fx; });
 /* angle box: shows the selected picture's angle (-180 to 180, clockwise is plus) and sets it when a number is entered */
 const angleText = r => { const v = ((r % 360) + 540) % 360 - 180; const n = Math.round(v * 10) / 10; return String(n === -180 ? 180 : n); };
 let angleTyping = false;                                  // true while a number is being typed (do not overwrite it)
@@ -528,7 +1094,7 @@ const mirrorSign = it => (it.fx < 0 ? -1 : 1);
 const norm360 = v => Math.round((((v % 360) + 360) % 360) * 10) / 10;
 function totalAngle(it) { return it.r + mirrorSign(it) * (crop && crop.it === it ? crop.pr : (it.pr || 0)); }
 function showAngle() {
-  const inp = $("#bang"), it = cur();
+  const inp = $("#bang"), it = sel.size === 1 ? cur() : null;     // several selected: no single angle to show
   if (angleTyping) return;
   inp.value = it ? angleText(totalAngle(it)) : "";
 }
@@ -547,17 +1113,66 @@ $("#bang").addEventListener("keydown", e => {
   else if (e.key === "Escape") { angleTyping = false; $("#bang").blur(); showAngle(); }
 });
 $("#bang").addEventListener("blur", () => { angleTyping = false; showAngle(); });
-$("#bsm").onclick = () => change(it => { it.w = Math.max(30, Math.round(it.w / 1.15)); });
-$("#blg").onclick = () => change(it => { it.w = Math.min(8000, Math.round(it.w * 1.15)); });
-$("#bfront").onclick = () => { const it = cur(); if (!it) return; items = items.filter(i => i !== it).concat(it); paint(); save(); };
-$("#bback").onclick = () => { const it = cur(); if (!it) return; items = [it].concat(items.filter(i => i !== it)); paint(); save(); };
-function removeSel() { if (!cur()) return; items = items.filter(i => i.id !== selId); selId = null; paint(); save(); }
-$("#bdel").onclick = removeSel;
+/* smaller / bigger: a picture's size; a text card's letters */
+$("#bsm").onclick = () => changeAll(it => { if (it.type === "text") it.fs = Math.max(8, Math.round((it.fs || 18) / 1.15)); else it.w = Math.max(30, Math.round(it.w / 1.15)); });
+$("#blg").onclick = () => changeAll(it => { if (it.type === "text") it.fs = Math.min(400, Math.round((it.fs || 18) * 1.15)); else it.w = Math.min(8000, Math.round(it.w * 1.15)); });
+/* to the front / back: the selected pictures keep their order among themselves */
+/* きれいに並べる: the selected items, laid out from the top-left corner of where they are now. Sizes are what is seen
+   (a turned or trimmed picture counts with its outline on the board). Reading order (top to bottom, then left to right) is kept.
+   grid: rows and columns of equal cells; row / col: one line; height: pictures scaled to the same height, in rows of about
+   the same width (like a contact sheet; text cards keep their size). */
+const GAP = 16;
+function arrange(how) {
+  const list = selected(); if (list.length < 2) return;
+  const box = it => { const q = els.get(it.id).getBoundingClientRect(); return { w: q.width / zoom, h: q.height / zoom }; };
+  let L = Infinity, T = Infinity;
+  for (const it of list) { const b = box(it); L = Math.min(L, it.x - b.w / 2); T = Math.min(T, it.y - b.h / 2); }
+  // reading order: rows by the top edge (items whose tops are close count as one row), then left to right
+  const ordered = list.map(it => ({ it, b: box(it) })).sort((p, q) => (p.it.y - p.b.h / 2) - (q.it.y - q.b.h / 2));
+  const rows = [];
+  for (const o of ordered) {
+    const top = o.it.y - o.b.h / 2, r = rows[rows.length - 1];
+    if (r && top - r.top < Math.min(r.h, o.b.h) / 2) { r.items.push(o); r.h = Math.max(r.h, o.b.h); } else rows.push({ top, h: o.b.h, items: [o] });
+  }
+  const seq = rows.flatMap(r => r.items.sort((p, q) => p.it.x - q.it.x));
+  const place = (o, cx, cy) => { o.it.x = Math.round(cx); o.it.y = Math.round(cy); };
+  if (how === "row") {
+    let x = L, H = Math.max(...seq.map(o => o.b.h));
+    for (const o of seq) { place(o, x + o.b.w / 2, T + H / 2); x += o.b.w + GAP; }
+  } else if (how === "col") {
+    let y = T, W = Math.max(...seq.map(o => o.b.w));
+    for (const o of seq) { place(o, L + W / 2, y + o.b.h / 2); y += o.b.h + GAP; }
+  } else if (how === "grid") {
+    const cols = Math.ceil(Math.sqrt(seq.length));
+    const colW = [], rowH = [];
+    seq.forEach((o, k) => { const c = k % cols, r = Math.floor(k / cols); colW[c] = Math.max(colW[c] || 0, o.b.w); rowH[r] = Math.max(rowH[r] || 0, o.b.h); });
+    seq.forEach((o, k) => {
+      const c = k % cols, r = Math.floor(k / cols);
+      const x0 = L + colW.slice(0, c).reduce((a, v) => a + v + GAP, 0), y0 = T + rowH.slice(0, r).reduce((a, v) => a + v + GAP, 0);
+      place(o, x0 + colW[c] / 2, y0 + rowH[r] / 2);
+    });
+  } else if (how === "height") {
+    const pics = seq.filter(o => o.it.type !== "text").map(o => o.b.h).sort((a, b) => a - b);
+    const H = pics.length ? pics[Math.floor(pics.length / 2)] : 240;          // the middle height of the pictures
+    for (const o of seq) if (o.it.type !== "text" && o.b.h > 0) { const f = H / o.b.h; o.it.w = Math.max(20, Math.round(o.it.w * f)); o.b = { w: o.b.w * f, h: H }; }
+    const total = seq.reduce((a, o) => a + o.b.w + GAP, 0);
+    const width = Math.max(H * 2, total / Math.ceil(Math.sqrt(seq.length * 0.75)));     // rows of about this width
+    let x = L, y = T, rowMax = 0;
+    for (const o of seq) {
+      if (x > L && x + o.b.w > L + width) { x = L; y += rowMax + GAP; rowMax = 0; }
+      place(o, x + o.b.w / 2, y + o.b.h / 2); x += o.b.w + GAP; rowMax = Math.max(rowMax, o.b.h);
+    }
+  }
+  paint(); save();
+}
+function toFront() { if (!sel.size) return; items = items.filter(i => !sel.has(i.id)).concat(selected()); paint(); save(); }
+function toBack() { if (!sel.size) return; items = selected().concat(items.filter(i => !sel.has(i.id))); paint(); save(); }
+function removeSel() { if (!sel.size) return; items = items.filter(i => !sel.has(i.id)); selectOnly(null); paint(); save(); }
 $("#bclear").onclick = () => {
   if (!items.length) return;
   const dlg = $("#kdlg");
   $("#kcount").textContent = items.length;
-  $("#kok").onclick = () => { dlg.close(); items = []; selId = null; paint(); save(); };
+  $("#kok").onclick = () => { dlg.close(); items = []; selectOnly(null); paint(); save(); };
   $("#kcancel").onclick = () => dlg.close();
   dlg.showModal(); $("#kcancel").focus();   // focus on Cancel: Enter by reflex does nothing
 };
@@ -571,7 +1186,9 @@ let proj = { dir: "", name: "", path: "", sig: "" };
 function setProj(p) { p = p && typeof p === "object" ? p : {}; proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; }
 const saveProj = () => save();          // saved together with the pictures
 /* What a save would write: the pictures and where / how big / how turned they are (not "ar", which is only a cache). */
-const boardSig = () => JSON.stringify(items.map(i => [i.path, Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), i.fx < 0 ? -1 : 1,
+const boardSig = () => JSON.stringify(items.map(i => i.type === "text"
+  ? ["T", i.html != null ? i.html : i.text || "", i.bg || "", Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), Math.round((i.fs || 18) * 10), i.g || ""]
+  : [i.g || "", i.path, Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), i.fx < 0 ? -1 : 1,
                                                        Math.round((i.pr || 0) * 10), (i.c || [0, 0, 0, 0]).map(v => Math.round(v * 1000))]));
 let savedSig = "";                      // boardSig() when the board was last saved / opened (set when the saved state is loaded)
 const isDirty = () => !!projName && boardSig() !== savedSig;                           // a named board that changed since it was saved / opened
@@ -734,7 +1351,7 @@ $("#bopen").onclick = async () => {
     }
     try {
       const d = await bapi("/api/board/load?path=" + encodeURIComponent(pd.sel.path));
-      items = d.items.map(it => ({ ...it, id: newId() })); selId = null;
+      items = d.items.map(it => ({ ...it, id: newId() })); selectOnly(null);
       markSaved(d.name, pd.dir, pd.sel.path); paint(); save();
       $("#pdlg").close();
       showProj(d.unregistered ? `「${d.name}」（検索に無い画像 ${d.unregistered}枚は、表示されません）` : `「${d.name}」を開きました`, 6000);
@@ -751,19 +1368,32 @@ $("#bclose").onclick = async () => {
     if (a === "cancel") return;
     if (a === "save" && !(await overwriteSave())) return;
   }
-  items = []; selId = null; projName = ""; savedSig = ""; proj = { dir: proj.dir, name: "", path: "", sig: "" }; saveProj();
+  items = []; selectOnly(null); projName = ""; savedSig = ""; proj = { dir: proj.dir, name: "", path: "", sig: "" }; saveProj();
   projFlash = ""; paint(); save();
 };
 addEventListener("keydown", e => {
-  if (e.target.closest && e.target.closest("input, textarea, dialog")) return;      // typing a name must not delete a picture
+  if (e.target.isContentEditable || (e.target.closest && e.target.closest("input, textarea, dialog"))) return;      // typing (a name, a card) must not delete a picture
+  if (!ctx.hidden && e.key === "Escape") { menuClose(); return; }
   if (crop) {
     if (e.key === "Enter") endCrop(true);
     else if (e.key === "Escape") endCrop(false);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "g" || e.key === "G")) { e.preventDefault(); if (e.shiftKey) ungroupSel(); else groupSel(); return; }
   if (e.key === "Delete" || e.key === "Backspace") removeSel();
-  else if (e.key === "Escape") { selId = null; paint(); }
+  else if (e.key === "Escape") { selectOnly(null); paint(); }
 });
+
+
+/* The app was updated while it was running: the server keeps its old code until it is restarted (new pages + old server:
+   some things would not be saved). /api/version compares the code at start with the code now; no answer (an older server
+   that does not know this question) counts as old too. */
+async function checkVersion() {
+  let stale = false;
+  try { const r = await fetch("/api/version", { cache: "no-store" }); if (r.status === 404) stale = true; else if (r.ok) { const v = await r.json(); stale = v.started !== v.now; } } catch (e) {}
+  const b = document.getElementById("stale"); if (b) b.hidden = !stale;
+}
+checkVersion(); setInterval(checkVersion, 60000); addEventListener("focus", checkVersion);
 
 /* ---------- keep the server running while this window is open ---------- */
 const PAGE_ID = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());

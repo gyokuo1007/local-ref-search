@@ -48,7 +48,14 @@
                                           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
-  .switch { margin-left: auto; align-self: center; display: inline-flex;
+  #restart { margin-left: auto; align-self: center; width: 38px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+             background: var(--panel); border: 1px solid var(--text); color: var(--text); }
+  #restart svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #restart:hover { background: var(--bg); }
+  #restart.spin svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #restarting { flex: none; padding: 10px 20px; background: #e7f0fb; color: #1b3a5c; border-bottom: 1px solid #bcd3ee; font-size: 13px; }
+  .switch { margin-left: 0; align-self: center; display: inline-flex;
             cursor: pointer; user-select: none; position: relative; }       /* right end of the tab bar */
   .switch input { position: absolute; opacity: 0; pointer-events: none; }
   .switch .track { width: 38px; height: 20px; border: 1px solid var(--text); background: var(--panel); position: relative; }
@@ -77,7 +84,14 @@
   .chip .x { opacity: .6; cursor: pointer; }
   .chip .act { cursor: pointer; font-weight: 700; }
 
-  #offline { flex: none; padding: 10px 20px; background: var(--text); color: var(--panel); font-size: 13px; }
+  #stale { flex: none; padding: 10px 20px; background: #e6f6e6; color: #1e4620; border-bottom: 1px solid #b7e1b7; font-size: 13px; }
+  #offline { flex: none; padding: 10px 20px; background: #fff4e0; color: #6b4400; border-bottom: 1px solid #f1d29b; font-size: 13px; }
+  #notice { flex: none; padding: 10px 20px; background: #e7f0fb; color: #1b3a5c; border-bottom: 1px solid #bcd3ee; font-size: 13px; }
+  #tagctx { position: fixed; z-index: 3000; min-width: 15em; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--text);
+            box-shadow: 0 8px 24px rgba(0,0,0,.3); padding: 4px 0; }
+  #tagctx .head { padding: 4px 16px 6px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  #tagctx button { border: 0; border-radius: 0; background: none; text-align: left; padding: 7px 16px; white-space: nowrap; }
+  #tagctx button:hover:not(:disabled) { background: var(--text); color: var(--panel); }
 
   /* header */
   header { flex: none; position: relative; z-index: 5; padding: 14px 20px; border-bottom: 1px solid var(--line);
@@ -231,7 +245,10 @@
 </style>
 </head>
 <body>
-<div id="offline" hidden>検索サーバーが止まっています。「Local Ref Search」のショートカットから起動し直して、このページを再読み込みしてください。</div>
+<div id="stale" hidden>アプリが新しくなりました。右上の ↻（再起動）を押してください。押すまで、新しい機能の一部が保存されません。</div>
+<div id="restarting" hidden>再起動しています。しばらくお待ちください（終わると、画面が自動で切り替わります）。</div>
+<div id="offline" hidden>サーバーが止まっています。一度閉じて、10秒ほどたってから「Local Ref Search」のショートカットから起動し直してください。</div>
+<div id="notice" hidden></div>
 <nav id="tabs" role="tablist">
   <button role="tab" id="tabsearch" aria-selected="true" title="検索" aria-label="検索">
     <svg viewBox="0 0 38 20" aria-hidden="true"><circle cx="21" cy="8" r="5.2" fill="none" stroke-width="1.9"/><path d="M17.2 11.8 L12.6 16.4" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -240,6 +257,7 @@
     <svg viewBox="0 0 38 20" aria-hidden="true"><g stroke="none"><circle cx="9" cy="5" r="2.1"/><circle cx="29" cy="5" r="2.1"/><circle cx="19" cy="10" r="2.1"/><circle cx="9" cy="15" r="2.1"/><circle cx="29" cy="15" r="2.1"/></g></svg>
     <span id="boardbadge" hidden></span>
   </button>
+  <button id="restart" title="サーバーを再起動する（アプリが新しくなったとき・動きがおかしいとき）" aria-label="サーバーを再起動"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
   <label class="switch" title="ダークモード">
     <input type="checkbox" id="dark" role="switch" aria-label="ダークモード"><span class="track"></span>
   </label>
@@ -981,7 +999,7 @@ $("#tright").onclick = () => { setAngle(view.a + 90); fitToWindow(); applyView()
 $("#tang").oninput = e => { setAngle(Number(e.target.value)); applyView(); };
 $("#treset").onclick = resetView;
 $("#dopen").onclick = async () => {
-  try { await post(`/api/image/${state.cur}/reveal`); } catch (e) { alert(e.message); }
+  try { await post(`/api/image/${state.cur}/reveal`); } catch (e) { notice(e.message, 6000); }
 };
 /* The board is a tab: /board lives in an iframe in this window. This page only puts the image's path in a list
    (window.boardInbox); the board takes it when its tab is shown. */
@@ -1005,7 +1023,7 @@ $("#dboard").onclick = async () => {
     const d = await call("/api/image/" + state.cur);
     if (!d.path) throw new Error("old server");      // the server was not restarted after an update
     window.boardInbox.push(d.path);
-  } catch (e) { alert("ボードに渡せませんでした。アプリを一度終了して、起動し直してください。"); return; }
+  } catch (e) { notice("ボードに渡せませんでした。右上の ↻（再起動）を押してから、もう一度どうぞ。", 8000); return; }
   waiting++; $("#boardbadge").textContent = "+" + waiting; $("#boardbadge").hidden = false;   // stay here: more can be pasted
   const b = $("#dboard"); b.textContent = "貼りました"; setTimeout(() => { b.textContent = "ボードに貼る"; }, 1400);
 };
@@ -1037,6 +1055,10 @@ async function renderRoots() {
     row.innerHTML = `<div class="meta"><b>${esc(r.name)}</b> <span class="hint">${r.count} 枚</span>` +
       (r.exists ? "" : ` <span class="ng">フォルダが見つかりません</span>`) + `<div class="path">${esc(r.path)}</div></div>`;
     const acts = document.createElement("div"); acts.className = "acts";
+    if (r.builtin) {                                   // the "images" folder: pictures dropped onto the board; always registered
+      row.querySelector(".meta b").insertAdjacentHTML("afterend", ` <span class="hint">（ボードにドラッグ&ドロップした画像の置き場所。自動で取り込みます）</span>`);
+      row.appendChild(acts); box.appendChild(row); continue;
+    }
     const move = document.createElement("button"); move.textContent = "場所を変更…";
     move.title = "フォルダを動かしたとき（別のドライブ・別のPCなど）に、タグや特徴を引き継いだまま、新しい場所を指定します";
     if (!r.exists) move.className = "primary";          // the folder is gone from its old place: this is probably what is needed
@@ -1194,6 +1216,68 @@ $("#radd").onclick = async () => {
   if (await startJob("/api/roots/add", { path, name: $("#rname").value })) { $("#rpath").value = ""; $("#rname").value = ""; }
 };
 $("#rrefresh").onclick = () => startJob("/api/roots/refresh");
+
+
+/* The app was updated while it was running: the server keeps its old code until it is restarted (new pages + old server:
+   some things would not be saved). /api/version compares the code at start with the code now; no answer (an older server
+   that does not know this question) counts as old too. */
+async function checkVersion() {
+  let stale = false;
+  try { const r = await fetch("/api/version", { cache: "no-store" }); if (r.status === 404) stale = true; else if (r.ok) { const v = await r.json(); stale = v.started !== v.now; } } catch (e) {}
+  const b = document.getElementById("stale"); if (b) b.hidden = !stale;
+}
+checkVersion(); setInterval(checkVersion, 60000); addEventListener("focus", checkVersion);
+
+/* ---------- right-click ----------
+   No browser menu anywhere on this page (text boxes keep it, for copy / paste). On a tag of the list on the left: our menu. */
+function notice(text, ms) {
+  const n = $("#notice"); n.textContent = text; n.hidden = false;
+  clearTimeout(notice.t); if (ms) notice.t = setTimeout(() => { n.hidden = true; }, ms);
+}
+const tagctx = document.createElement("div"); tagctx.id = "tagctx"; tagctx.hidden = true; tagctx.setAttribute("role", "menu"); document.body.appendChild(tagctx);
+function closeTagMenu() { tagctx.hidden = true; }
+function openTagMenu(tag, x, y) {
+  tagctx.innerHTML = `<div class="head">タグ: ${esc(tag)}</div>`;
+  const items = [["このタグで絞り込む", () => addTag(tag), !!state.review], ["このタグから似た画像を探す", () => startReview(tag), false]];
+  for (const [label, fn, off] of items) {
+    const b = document.createElement("button"); b.setAttribute("role", "menuitem"); b.textContent = label; b.disabled = off;
+    b.onclick = () => { closeTagMenu(); fn(); };
+    tagctx.appendChild(b);
+  }
+  tagctx.hidden = false;
+  tagctx.style.left = Math.max(4, Math.min(x, innerWidth - tagctx.offsetWidth - 4)) + "px";
+  tagctx.style.top = Math.max(4, Math.min(y, innerHeight - tagctx.offsetHeight - 4)) + "px";
+}
+document.addEventListener("contextmenu", e => {
+  const t = e.target;
+  if (t.closest && t.closest("input:not([type=checkbox]):not([type=range]):not([type=color]), textarea, [contenteditable=true]")) return;
+  e.preventDefault();
+  const chip = t.closest && t.closest("#f-manual .chip");
+  if (chip && chip.dataset.t) openTagMenu(chip.dataset.t, e.clientX, e.clientY);
+});
+document.addEventListener("pointerdown", e => { if (!tagctx.hidden && !e.target.closest("#tagctx")) closeTagMenu(); }, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !tagctx.hidden) { closeTagMenu(); e.stopPropagation(); } }, true);
+addEventListener("blur", closeTagMenu);
+document.querySelector("aside").addEventListener("scroll", closeTagMenu, { passive: true });
+
+/* ↻: restart the server (it starts a fresh copy of itself); the page reloads when the new one answers.
+   A server that has already stopped cannot be started from the page (a page cannot start programs): then the shortcut. */
+$("#restart").onclick = async () => {
+  const btn = $("#restart");
+  if (btn.disabled) return;
+  try {
+    const r = await fetch("/api/restart", { method: "POST" });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); notice(d.detail || "再起動できませんでした。", 6000); return; }
+  } catch (e) { $("#offline").hidden = false; return; }          // stopped: the banner says to use the shortcut
+  btn.disabled = true; btn.classList.add("spin"); $("#restarting").hidden = false; $("#stale").hidden = true;
+  await new Promise(r => setTimeout(r, 1500));
+  for (let i = 0; i < 120; i++) {                 // up to about 2 minutes (the models take a while to load)
+    try { const r = await fetch("/api/version", { cache: "no-store" }); if (r.ok) { location.reload(); return; } } catch (e) {}
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  btn.disabled = false; btn.classList.remove("spin"); $("#restarting").hidden = true;
+  $("#offline").hidden = false;                  // it did not come back: the banner says to use the shortcut
+};
 
 /* ---------- keep the server running while this page is open; it stops itself after the page is closed ---------- */
 const PAGE_ID = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());

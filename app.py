@@ -16,8 +16,12 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-from fastapi import FastAPI, HTTPException
+import io
+import urllib.request
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
+from PIL import Image
 from pydantic import BaseModel
 from tokenizers import Tokenizer
 
@@ -339,20 +343,34 @@ def _board_name(n: str) -> str:
 
 
 def _clean_items(items):
-    """Keep only the fields the board uses, with sane types."""
+    """Keep only the fields the board uses, with sane types. Two kinds: pictures (path ...) and text cards (type "text").
+    Either may carry g, a group id (items with the same g are selected and moved together)."""
     out = []
     for it in items if isinstance(items, list) else []:
-        if not isinstance(it, dict) or not isinstance(it.get("path"), str) or not it["path"]:
+        if not isinstance(it, dict):
+            continue
+        is_text = it.get("type") == "text"
+        if not is_text and (not isinstance(it.get("path"), str) or not it["path"]):
             continue
         try:
-            c = [float(v) for v in (it.get("c") or [0, 0, 0, 0])][:4]
-            if len(c) != 4:
-                c = [0, 0, 0, 0]
-            item = {"id": str(it.get("id") or ""), "path": it["path"], "x": float(it.get("x", 0)), "y": float(it.get("y", 0)),
-                    "w": float(it.get("w", 320)), "r": float(it.get("r", 0)), "fx": -1 if float(it.get("fx", 1)) < 0 else 1,
-                    "ar": float(it["ar"]) if it.get("ar") else 0, "c": c}
-            if it.get("pr"):                                   # the picture's own turn inside its box (set while trimming)
-                item["pr"] = float(it["pr"])
+            item = {"id": str(it.get("id") or ""), "x": float(it.get("x", 0)), "y": float(it.get("y", 0)),
+                    "w": float(it.get("w", 240 if is_text else 320)), "r": float(it.get("r", 0))}
+            if is_text:
+                item.update(type="text", text=str(it.get("text") or "")[:20000], fs=float(it.get("fs") or 18))
+                if isinstance(it.get("html"), str):          # rich text (the page cleans it again before showing it)
+                    item["html"] = it["html"][:100000]
+                if isinstance(it.get("bg"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", it["bg"]):
+                    item["bg"] = it["bg"]
+            else:
+                c = [float(v) for v in (it.get("c") or [0, 0, 0, 0])][:4]
+                if len(c) != 4:
+                    c = [0, 0, 0, 0]
+                item.update(path=it["path"], fx=-1 if float(it.get("fx", 1)) < 0 else 1,
+                            ar=float(it["ar"]) if it.get("ar") else 0, c=c)
+                if it.get("pr"):                               # the picture's own turn inside its box (set while trimming)
+                    item["pr"] = float(it["pr"])
+            if it.get("g"):
+                item["g"] = str(it["g"])[:64]
             out.append(item)
         except (TypeError, ValueError):
             continue
@@ -403,6 +421,52 @@ def board_state_put(b: BoardState):
         raise HTTPException(500, f"ボードを保存できませんでした: {e}")
     LEGACY_ID.unlink(missing_ok=True)                # moved: no longer needed
     return {"ok": True}
+
+# The colour presets of the text cards' formatting bar (text colour / marker), shared by every board. The person can add,
+# remove and reorder them; kept in this folder ("palette.json").
+PALETTE = HERE / "palette.json"
+DEFAULT_PALETTE = {"fore": ["#1d1d1d", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"],
+                   "hilite": ["#ffe066", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#e5dbff", "#ffd8a8"]}
+
+
+def _clean_palette(d):
+    out = {}
+    for k in ("fore", "hilite"):
+        v = d.get(k) if isinstance(d, dict) else None
+        if not isinstance(v, list):
+            out[k] = list(DEFAULT_PALETTE[k]); continue
+        seen, cols = set(), []
+        for c in v:
+            if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) and c.lower() not in seen:
+                seen.add(c.lower()); cols.append(c.lower())
+        out[k] = cols[:48]
+    return out
+
+
+class PaletteBody(BaseModel):
+    fore: list = []
+    hilite: list = []
+
+
+@app.get("/api/board/palette")
+def palette_get():
+    try:
+        return _clean_palette(json.loads(PALETTE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return {k: list(v) for k, v in DEFAULT_PALETTE.items()}
+
+
+@app.post("/api/board/palette")
+def palette_put(b: PaletteBody):
+    d = _clean_palette({"fore": b.fore, "hilite": b.hilite})
+    tmp = PALETTE.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, PALETTE)
+    except OSError as e:
+        raise HTTPException(500, f"色を保存できませんでした: {e}")
+    return d
+
 
 class BoardSave(BaseModel):
     dir: str = ""
@@ -456,7 +520,7 @@ def board_load(path: str):
         raise HTTPException(400, "ボードのファイルを読めませんでした")
     items = _clean_items(d.get("items") if isinstance(d, dict) else None)
     return {"name": f.name[: -len(BOARD_EXT)], "dir": str(f.parent), "items": items,
-            "unregistered": sum(1 for it in items if it["path"] not in S.idx)}      # pictures the search no longer knows (they cannot be shown)
+            "unregistered": sum(1 for it in items if "path" in it and not it["path"].startswith(DROP_PREFIX) and it["path"] not in S.idx)}      # pictures the search no longer knows (they cannot be shown)
 
 
 class PickDir(BaseModel):
@@ -800,6 +864,35 @@ def job_main():
         JOB["error"] = str(e)
     finally:
         JOB.update(running=False, phase="")
+        global _refresh_pending
+        if _refresh_pending:                 # pictures were dropped while this job ran: look again
+            _refresh_pending = False
+            request_refresh()
+
+
+_refresh_pending = False
+_refresh_timer = None
+
+
+def request_refresh(delay: float = 3.0):
+    """An import a few seconds from now (pictures dropped onto the board): several drops in a row make one import;
+    if an import is running, another one follows it."""
+    global _refresh_timer, _refresh_pending
+    if JOB["running"]:
+        _refresh_pending = True
+        return
+    if _refresh_timer:
+        _refresh_timer.cancel()
+
+    def go():
+        global _refresh_pending
+        try:
+            start_job()
+        except HTTPException:
+            _refresh_pending = True
+    _refresh_timer = threading.Timer(delay, go)
+    _refresh_timer.daemon = True
+    _refresh_timer.start()
 
 
 def start_job():
@@ -808,6 +901,26 @@ def start_job():
             raise HTTPException(409, BUSY)
         JOB.update(running=True, phase="準備中", done=0, total=0, error="")
     threading.Thread(target=job_main, daemon=True).start()
+
+
+def _code_sig() -> str:
+    """A fingerprint of the server code and the pages. Read once at start; asked again by the pages (/api/version) so that
+    an app that was updated while it was running can say "restart me" (the server keeps the old code until restarted)."""
+    h = hashlib.sha1()
+    for f in (HERE / "app.py", STATIC_DIR / "index.html", STATIC_DIR / "board.html"):
+        try:
+            h.update(f.read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
+STARTED_SIG = _code_sig()
+
+
+@app.get("/api/version")
+def version():
+    return {"started": STARTED_SIG, "now": _code_sig()}
 
 
 @app.get("/api/job")
@@ -826,7 +939,7 @@ def roots_list():
         for i in idxs:
             neg[S.source[i]] += 1
     return {
-        "roots": [{"name": r["name"], "path": r["path"], "exists": Path(r["path"]).is_dir(),
+        "roots": [{"name": r["name"], "path": r["path"], "exists": Path(r["path"]).is_dir(), "builtin": bool(r.get("builtin")),
                    "count": counts.get(r["name"], 0), "tags": tags.get(r["name"], 0),
                    "est": est.get(r["name"], 0), "neg": neg.get(r["name"], 0)} for r in read_roots()],
         "job": dict(JOB),
@@ -919,6 +1032,8 @@ def roots_relocate(b: RootBody):
     r = next((x for x in roots if x["name"] == b.name), None)
     if r is None:
         raise HTTPException(404, "そのフォルダは登録されていません。")
+    if r.get("builtin"):
+        raise HTTPException(400, "このフォルダ（ボードに貼った画像の置き場所）は、アプリのフォルダと一緒に、自動で動きます。")
     p = Path(b.path.strip().strip('"'))
     if not b.path.strip() or not p.is_dir():
         raise HTTPException(400, "新しい場所のフォルダが見つかりません。パスを確かめてください。")
@@ -984,6 +1099,8 @@ def roots_remove(b: RootBody):
     roots = read_roots()
     if not any(r["name"] == b.name for r in roots):
         raise HTTPException(404, "そのフォルダは登録されていません。")
+    if any(r["name"] == b.name and r.get("builtin") for r in roots):
+        raise HTTPException(400, "このフォルダ（ボードに貼った画像の置き場所）は、外せません。")
     con = connect()
     tables = ["embeddings", "embeddings_full", "poses", "auto_tags"] + (["manual_tags", "manual_neg"] if b.purge else [])
     paths = [r[0] for r in con.execute("SELECT path FROM images WHERE source=?", (b.name,))] if b.purge else []
@@ -1028,10 +1145,18 @@ def ping(b: Ping):
 
 
 def watch_pages():
-    last_active = time.monotonic()
+    """Exit when no page is left. After the PC wakes from sleep, the pages have not pinged for the whole sleep: that is not
+    "closed". A loop that took much longer than its 2 s (by the clock or by the counter) means a sleep: every page is
+    given a fresh start, and the pages ping again within seconds."""
+    last_active, prev, prev_wall = time.monotonic(), time.monotonic(), time.time()
     while True:
         time.sleep(2)
-        now = time.monotonic()
+        now, wall = time.monotonic(), time.time()
+        if now - prev > 15 or abs(wall - prev_wall) > 15:      # the PC slept (or the clock jumped)
+            for pid in list(_pages):
+                _pages[pid] = now
+            last_active = now
+        prev, prev_wall = now, wall
         for pid in [p for p, t in list(_pages.items()) if now - t > STALE]:
             _pages.pop(pid, None)
         if _pages or JOB["running"]:
@@ -1044,6 +1169,25 @@ if not KEEP_ALIVE:
     threading.Thread(target=watch_pages, daemon=True).start()
 
 
+@app.post("/api/restart")
+def restart():
+    """Start a fresh copy of the server (the same command line), then this one exits. The new one waits until the port is
+    free (ILLUST_WAIT_FREE) and does not open another window (ILLUST_NO_BROWSER); the page reloads itself when it is back.
+    Used after an update, or when something looks stuck. Not while an import runs."""
+    if JOB["running"]:
+        raise HTTPException(409, "取り込み中は再起動できません。終わってからもう一度どうぞ。")
+    argv = list(getattr(sys, "orig_argv", []) or [sys.executable] + sys.argv)
+    exe = Path(argv[0])
+    if exe.name.lower() == "python.exe" and "run.pyw" in " ".join(argv):     # started by the shortcut: no console window
+        argv[0] = str(exe.with_name("pythonw.exe"))
+    env = dict(os.environ, ILLUST_WAIT_FREE="1", ILLUST_NO_BROWSER="1")
+    flags = 0x00000008 | 0x00000200 | NO_WINDOW                  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: it outlives this one
+    subprocess.Popen(argv, cwd=str(HERE), env=env, creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Timer(0.6, lambda: os._exit(0)).start()            # after this answer has been sent
+    return {"ok": True}
+
+
 # --------------------------------------------------------------------------- files
 @app.get("/img/{i}")
 def full_image(i: int):
@@ -1054,10 +1198,137 @@ def full_image(i: int):
 
 @app.get("/file")
 def file_by_path(path: str):
-    """An image by its full path (the board keeps paths, because ids shift). Only registered images are served."""
+    """An image by its full path (the board keeps paths, because ids shift). Only registered images are served,
+    and the pictures dropped onto the board ("images/<name>", kept in the app folder)."""
+    if path.startswith(DROP_PREFIX):
+        f = _dropped_file(path)
+        if f is None:
+            raise HTTPException(404)
+        return FileResponse(f, headers={"Cache-Control": "public, max-age=86400"})
     if path not in S.idx or not os.path.isfile(path):
         raise HTTPException(404)
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+# --------------------------------------------------------------------------- pictures dropped onto the board
+# A picture dragged onto the board from a browser or from Explorer is saved in the app folder's "images" folder (made when
+# the first one arrives) and the board keeps it as "images/<name>", relative, so it moves with the folder. The name is the
+# date and a fingerprint of the content: the same picture dropped twice is stored once. Only real pictures are kept.
+IMAGES_DIR = HERE / "images"
+DROP_PREFIX = "images/"
+DROP_MAX = 60 * 1024 * 1024
+DROP_EXT = {"JPEG": "jpg", "PNG": "png", "GIF": "gif", "WEBP": "webp", "BMP": "bmp", "TIFF": "tif", "AVIF": "avif"}
+
+
+def _dropped_file(path: str):
+    name = path[len(DROP_PREFIX):]
+    if not re.fullmatch(r"[0-9A-Za-z._-]{1,120}", name) or name.startswith("."):
+        return None
+    f = IMAGES_DIR / name
+    return f if f.is_file() else None
+
+
+def _store_dropped(data: bytes) -> str:
+    if not data:
+        raise HTTPException(400, "画像が空でした。")
+    if len(data) > DROP_MAX:
+        raise HTTPException(413, "画像が大きすぎます（60MBまで）。")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt = im.format
+            im.verify()
+    except Exception:  # noqa: BLE001  (not a picture, or a broken one)
+        raise HTTPException(400, "画像として読めませんでした。")
+    ext = DROP_EXT.get(fmt or "")
+    if not ext:
+        raise HTTPException(400, f"この形式の画像は貼れません（{fmt}）。")
+    h = hashlib.sha1(data).hexdigest()[:16]
+    IMAGES_DIR.mkdir(exist_ok=True)
+    for old in IMAGES_DIR.glob(f"*-{h}.*"):                 # the same picture again: use the stored one
+        return DROP_PREFIX + old.name
+    name = time.strftime("%Y%m%d-%H%M%S") + f"-{h}.{ext}"
+    tmp = IMAGES_DIR / (name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, IMAGES_DIR / name)
+    return DROP_PREFIX + name
+
+
+@app.post("/api/board/drop")
+async def board_drop(request: Request):
+    """The picture's bytes as the request body (a file dropped from Explorer, or a picture the page could read)."""
+    data = await request.body()
+    path = _store_dropped(data)
+    request_refresh()                        # make it searchable (features, pose) a few seconds later
+    return {"path": path}
+
+
+class DropUrl(BaseModel):
+    url: str
+
+
+@app.post("/api/board/drop-url")
+def board_drop_url(b: DropUrl):
+    """A picture dragged from a web page that the page itself may not read (another site): fetched here, once.
+    Only http(s) addresses; at most 60MB; it must really be a picture."""
+    url = b.url.strip()
+    if not re.match(r"https?://", url, re.I):
+        raise HTTPException(400, "この画像は取り込めません（http / https の画像だけです）。")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (local-ref-search)"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = r.read(DROP_MAX + 1)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"画像を取り込めませんでした（{type(e).__name__}）。")
+    path = _store_dropped(data)
+    request_refresh()
+    return {"path": path}
+
+
+BUILTIN_ROOT = "ボードに貼った画像"
+
+
+def ensure_images_root():
+    """Register the "images" folder from the start (a built-in root). If the app folder was moved, the root (and the image
+    paths in the database) follow it. Returns (changed, new_root). Board items keep "images/<name>", so they are not affected."""
+    IMAGES_DIR.mkdir(exist_ok=True)
+    roots, here = read_roots(), str(IMAGES_DIR)
+    r = next((x for x in roots if x.get("builtin")), None)
+    if r is None:
+        taken, name, n = {x["name"] for x in roots}, BUILTIN_ROOT, 2
+        while name in taken:
+            name, n = f"{BUILTIN_ROOT} ({n})", n + 1
+        hn = os.path.normcase(os.path.abspath(here))
+        for x in roots:                      # someone registered a folder that contains it (or it): leave things as they are
+            o = os.path.normcase(os.path.abspath(x["path"]))
+            if hn == o or hn.startswith(o + os.sep) or o.startswith(hn + os.sep):
+                return False, False
+        write_roots(roots + [{"name": name, "path": here, "builtin": True}])
+        return True, True
+    if os.path.normcase(r["path"]) == os.path.normcase(here):
+        return False, False
+    old, new = _prefix(r["path"]), _prefix(here)
+    n = len(old)
+    con = connect()
+    for t in PATH_TABLES_KEYED:
+        con.execute(f"UPDATE OR REPLACE {t} SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?", (new, n + 1, n, old))
+    for t in PATH_TABLES_PAIRS:
+        con.execute(f"UPDATE OR IGNORE {t} SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?", (new, n + 1, n, old))
+        con.execute(f"DELETE FROM {t} WHERE substr(path, 1, ?) = ?", (n, old))
+    con.commit()
+    con.close()
+    r["path"] = here
+    write_roots(roots)
+    return True, False
+
+
+try:
+    _changed, _new_root = ensure_images_root()
+    if _changed:
+        reload_store()
+    if _new_root and any(IMAGES_DIR.iterdir()):     # pictures dropped before this version: import them once
+        request_refresh(5.0)
+except Exception as _e:  # noqa: BLE001  (never stop the app for this)
+    print("images folder:", _e, flush=True)
 
 
 @app.get("/thumb/{i}")
