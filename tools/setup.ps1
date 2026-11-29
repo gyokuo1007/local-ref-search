@@ -38,16 +38,40 @@ function Test-Py {                                  # true when the command work
     $ErrorActionPreference = $old; return $ok
 }
 
+# ---- the shortcut in this folder, then (asked here, in this window) a copy on the desktop ----
+function Make-Shortcuts {
+    & (Join-Path $PSScriptRoot "make_shortcut.ps1") -Desktop no         # only the one in this folder (no message boxes)
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $name = "Local Ref Search"
+    Say ""
+    Say "このフォルダの中に「$name」のショートカットを作りました。"
+    $ans = "n"
+    if (-not $Quiet) {
+        do { $a = ("" + (Read-Host "デスクトップにショートカットをコピーしますか？ (Y/N)")).Trim().ToLower() } until ($a -in "y", "yes", "n", "no")
+        $ans = $a.Substring(0, 1)
+    }
+    $desk = [Environment]::GetFolderPath("Desktop")      # (may be inside OneDrive: ask Windows where it is)
+    if ($ans -eq "y" -and $desk) {
+        Copy-Item (Join-Path $root "$name.lnk") (Join-Path $desk "$name.lnk") -Force         # replaces an old one (e.g. after the folder was moved)
+        Say "デスクトップにコピーしました。"
+    } elseif (-not $Quiet) {
+        Say "コピーしませんでした。フォルダの中のショートカットを、使いやすい場所にコピーして使えます。"
+    }
+}
+function Close-Window { if (-not $Quiet) { Say ""; [void](Read-Host "Enter キーを押すと、この画面を閉じます") } }
+
 # ---- everything already there (the usual case): only the shortcut ----
 $LIB_CHECK = "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter"
 function Test-Model { (Test-Path (Join-Path $clip "config.json")) -and (Test-Path (Join-Path $clip "visual\model.onnx")) -and
                       (Test-Path (Join-Path $clip "textual\model.onnx")) -and (Test-Path (Join-Path $clip "textual\tokenizer.json")) }
 if ((Test-Path $pyexe) -and (Test-Path (Join-Path $py "pythonw.exe")) -and (Test-Path (Join-Path $py "msvcp140.dll")) -and (Test-Model) -and (Test-Py -c $LIB_CHECK)) {
-    & (Join-Path $PSScriptRoot "make_shortcut.ps1") -Quiet:$Quiet
-    exit $LASTEXITCODE
+    Make-Shortcuts
+    Say "「Local Ref Search」をダブルクリックすると、起動します。"
+    Close-Window
+    exit 0
 }
 
-Say "資料検索の、初回のセットアップを始めます（足りない部品を、このフォルダに入れます）。"
+Say "初回のセットアップを始めます（足りない部品をこのフォルダに入れます）。"
 Say "場所: $root"
 Say "（すべてこのフォルダの中にダウンロードします。）"
 
@@ -124,7 +148,7 @@ if (Test-Model) {
 
 # ---- done ----
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+Make-Shortcuts
 Step "セットアップが終わりました"
-Say "続けて、このフォルダの中に「Local Ref Search」のショートカットを作ります（デスクトップにも置くかを、聞きます）。"
-& (Join-Path $PSScriptRoot "make_shortcut.ps1") -Quiet:$Quiet
-Say "ショートカットを、ダブルクリックで起動してください。"
+Say "「Local Ref Search」をダブルクリックすると、起動します。"
+Close-Window
