@@ -30,7 +30,8 @@
 
 ## 動かし方
 
-1. このリポジトリを入手します(緑の **Code** ボタン → **Download ZIP** で展開するか、`git clone`)。
+1. 右側の **Releases** から、最新の `local-ref-search-v*.zip`(約100MB。Python とライブラリ入り)をダウンロードして、好きな場所に展開します。
+   (ソースから使うときは、緑の **Code** ボタン → **Download ZIP**、または `git clone` でも同じ手順で動きます。そのときは、Python とライブラリもダウンロードします。)
 2. **`セットアップ.bat`** をダブルクリックします。次のものを、**このフォルダの中に**入れます(合計約3GBのダウンロード。Windows には何もインストールしません)。
    - Python 3.14.10(python.org の公式版。ダウンロードしたファイルの SHA-256 と、Python Software Foundation の署名を確かめます)
    - ライブラリ(`requirements.txt` の版)
