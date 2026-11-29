@@ -6,6 +6,18 @@ param([switch]$Quiet)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot                       # the folder that contains "tools"
 $lnk = Join-Path $root "資料検索.lnk"
+if (-not (Test-Path (Join-Path $root "python\pythonw.exe"))) {    # got from GitHub, not set up yet
+    if (-not $Quiet) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms
+            [void][System.Windows.Forms.MessageBox]::Show(
+                "まだセットアップされていません。" + [Environment]::NewLine + [Environment]::NewLine +
+                "先に、このフォルダの「セットアップ.bat」をダブルクリックしてください（Python と検索用モデルを、このフォルダの中に入れます。約3GBのダウンロードです）。",
+                "資料検索", "OK", "Warning")
+        } catch { }
+    }
+    exit 1
+}
 $ws = New-Object -ComObject WScript.Shell
 $s = $ws.CreateShortcut($lnk)
 $s.TargetPath = Join-Path $root "python\pythonw.exe"           # no console window

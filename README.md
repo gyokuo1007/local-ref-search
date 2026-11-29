@@ -28,23 +28,20 @@
 
 骨格推定のモデル(`models\pose\rtmpose_t.onnx`、約13MB、Apache-2.0)は、入っています。
 
-## 動かし方(ソースから)
+## 動かし方
 
-PowerShell で、このフォルダの中で実行します。Windowsには何もインストールせず、すべてこのフォルダの中に置きます。
+1. このリポジトリを入手します(緑の **Code** ボタン → **Download ZIP** で展開するか、`git clone`)。
+2. **`セットアップ.bat`** をダブルクリックします。次のものを、**このフォルダの中に**入れます(合計約3GBのダウンロード。Windows には何もインストールしません)。
+   - Python 3.14.10(python.org の公式版。ダウンロードしたファイルの SHA-256 と、Python Software Foundation の署名を確かめます)
+   - ライブラリ(`requirements.txt` の版)
+   - 検索用モデル([immich-app/XLM-Roberta-Large-Vit-B-16Plus](https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus)。版を固定しています)
 
-1. **Python**: python.org から `python-3.14.10-amd64.zip`(インストーラーではない、展開するだけの版)を入手し、`python\` に展開します。
-   <https://www.python.org/ftp/python/3.14.10/>
-2. **ライブラリ**:
-   ```powershell
-   python\python.exe -m ensurepip
-   python\python.exe -m pip install --target python\Lib\site-packages -r requirements.txt
-   ```
-3. **検索用モデル**: [immich-app/XLM-Roberta-Large-Vit-B-16Plus](https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus) から、`config.json`、`textual\` 以下、`visual\model.onnx`、`visual\preprocess_cfg.json` を、`models\clip\` に置きます(`*.rknn` は不要)。
-   ```powershell
-   python\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('immich-app/XLM-Roberta-Large-Vit-B-16Plus', local_dir='models/clip', allow_patterns=['config.json','textual/*','visual/model.onnx','visual/preprocess_cfg.json'])"
-   ```
-4. **起動**: `資料検索を起動.bat` をダブルクリックすると、フォルダの中に「資料検索」ショートカットができます。それをダブルクリックすると、起動します。
-5. 「フォルダ管理」で、画像の入ったフォルダを追加します。
+   途中で止まっても、もう一度実行すれば、続きから始まります。終わると、フォルダの中に「資料検索」のショートカットができます。
+3. そのショートカットを、デスクトップなどにコピーして、ダブルクリックで起動します。
+4. 「フォルダ管理」で、画像の入ったフォルダを追加します。
+
+「WindowsによってPCが保護されました」と出たときは、「詳細情報」→「実行」を選びます(署名のない .bat を初めて実行したときの、標準の警告です)。
+手作業でセットアップしたいときは、`tools\setup.ps1` の中身(手順と、使うファイルの URL・版)を見てください。
 
 使い方の詳細は [はじめにお読みください.txt](はじめにお読みください.txt) に、しくみ(ファイル構成、データの形、API、画面、配布版の作り方)は [仕様書.md](仕様書.md) にあります。
 

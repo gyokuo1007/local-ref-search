@@ -15,6 +15,7 @@ models/clip/
 .python/
 .uv-cache/
 tools/uv.exe
+tools/_setup/
 
 # --- caches ---
 __pycache__/
