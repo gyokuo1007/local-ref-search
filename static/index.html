@@ -1037,11 +1037,15 @@ async function renderRoots() {
     row.innerHTML = `<div class="meta"><b>${esc(r.name)}</b> <span class="hint">${r.count} 枚</span>` +
       (r.exists ? "" : ` <span class="ng">フォルダが見つかりません</span>`) + `<div class="path">${esc(r.path)}</div></div>`;
     const acts = document.createElement("div"); acts.className = "acts";
+    const move = document.createElement("button"); move.textContent = "場所を変更…";
+    move.title = "フォルダを動かしたとき（別のドライブ・別のPCなど）に、タグや特徴を引き継いだまま、新しい場所を指定します";
+    if (!r.exists) move.className = "primary";          // the folder is gone from its old place: this is probably what is needed
+    move.onclick = () => relocateRoot(r);
     const detach = document.createElement("button"); detach.textContent = "検索から外す";
     detach.onclick = () => removeRoot(r, false);
     const purge = document.createElement("button"); purge.textContent = "登録解除"; purge.className = "danger";
     purge.onclick = () => removeRoot(r, true);
-    acts.append(detach, purge); row.appendChild(acts); box.appendChild(row);
+    acts.append(move, detach, purge); row.appendChild(acts); box.appendChild(row);
   }
   applyJob(d.job);
   if (d.job.running) pollJob();
@@ -1100,6 +1104,53 @@ async function removeRoot(r, purge) {
     state.similar = null;
     await loadFacets(); search();
   } catch (e) { say(e.message || "実行できませんでした。"); }
+  renderRoots();
+}
+
+/* The folder was moved (another drive, another PC, a renamed folder): choose its new place. Tags, "not this" marks,
+   features, thumbnails and the board follow it; nothing is imported again (only real differences are). */
+async function relocateRoot(r) {
+  say("PCにフォルダ選択の画面を出しています。ブラウザの後ろに隠れているときは、タスクバーを確かめてください。");
+  let path = "";
+  try {
+    const q = new URLSearchParams({ title: `「${r.name}」の新しい場所を選んでください`, start: r.exists ? r.path : "" });
+    path = (await post("/api/roots/pick?" + q.toString())).path || "";
+  } catch (e) { say(e.message); return; }
+  say("");
+  if (!path) return;
+  const ok = await askConfirm({
+    title: `「${r.name}」の場所を変更する`,
+    lead: `${r.count}枚の画像の場所を、新しいフォルダに付け替えます。`,
+    sections: [
+      { head: "場所", items: [`いま: ${esc(r.path)}`, `新しい場所: <b>${esc(path)}</b>`] },
+      { head: "引き継ぐもの", items: ["確定したタグ、✕の印、推定タグ", "画像の特徴（計算し直しません）とサムネイル", "ボードの画像（いまのボードと、「ボード」フォルダに保存したボード）"] },
+      { head: "そのあと", items: ["新しい場所との違い（増えた画像・なくなった画像）だけを、取り込み直します"] },
+    ],
+    note: "新しいフォルダの中は、前と同じ階層（サブフォルダとファイル名）になっている必要があります。",
+    okLabel: "場所を変更する",
+  });
+  if (!ok) return;
+  let body = { name: r.name, path };
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      await post("/api/roots/relocate", body);
+      break;
+    } catch (e) {
+      const msg = e.message || "実行できませんでした。";
+      if (tries || !/見つかりませんでした/.test(msg)) { say(msg); return; }
+      const go = await askConfirm({ title: "新しい場所に、画像が見つかりません", danger: true, lead: esc(msg),
+        sections: [{ head: "このまま変更すると", danger: true, items: ["見つからない画像は、取り込み直しのときに一覧から外れます（確定したタグと✕の印は残ります）"] }],
+        okLabel: "それでも変更する", okClass: "danger solid" });
+      if (!go) return;
+      body = { ...body, force: true };
+    }
+  }
+  say(`「${r.name}」の場所を変更しました。違いを確かめています…`);
+  try { $("#boardframe").contentWindow.location.reload(); } catch (e) {}     // the board reads the updated places
+  if (state.similar) state.similar = null;
+  jobWasRunning = true;
+  applyJob({ running: true, phase: "準備中", done: 0, total: 0 });
+  pollJob();
   renderRoots();
 }
 

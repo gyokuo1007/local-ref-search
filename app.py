@@ -834,15 +834,17 @@ def roots_list():
 
 
 @app.post("/api/roots/pick")
-def roots_pick():
-    """Open the Windows folder picker on this PC and return the chosen path."""
+def roots_pick(title: str = "", start: str = ""):
+    """Open the Windows folder picker on this PC and return the chosen path (title / start folder: optional)."""
     code = (
-        "import tkinter as tk\nfrom tkinter import filedialog\n"
+        "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
         "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
-        "print(filedialog.askdirectory(parent=r, title='検索に追加するフォルダを選んでください'))\n"
+        "print(filedialog.askdirectory(parent=r, title=sys.argv[1], initialdir=sys.argv[2] or None))\n"
     )
+    start = start if start and Path(start).is_dir() else ""
     try:
-        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code], capture_output=True, text=True,
+        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, title or "検索に追加するフォルダを選んでください", start],
+                             capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
     except subprocess.TimeoutExpired:
         out = ""
@@ -853,6 +855,7 @@ class RootBody(BaseModel):
     path: str = ""
     name: str = ""
     purge: bool = False        # remove: also erase the tags, "not this" records, estimates and thumbnails of its images
+    force: bool = False        # relocate: go ahead even if none of the pictures were found at the new place
 
 
 @app.post("/api/roots/add")
@@ -875,6 +878,95 @@ def roots_add(b: RootBody):
     write_roots(roots + [{"name": name, "path": str(p)}])
     start_job()
     return {"ok": True}
+
+
+def _prefix(p: str) -> str:
+    """A folder path as stored, ending with exactly one separator (so "D:\\a" does not match "D:\\ab")."""
+    s = str(Path(p))
+    return s if s.endswith(os.sep) else s + os.sep
+
+
+PATH_TABLES_KEYED = ("images", "embeddings", "embeddings_full", "poses")      # path is the primary key
+PATH_TABLES_PAIRS = ("manual_tags", "manual_neg", "auto_tags")                # (path, tag) is unique
+
+
+def _rebase_board_file(f: Path, old: str, new: str) -> int:
+    """Point the pictures of one board file (board_state.json or a saved *.board.json) at the new place. Returns how many."""
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    n = 0
+    for it in d.get("items", []) if isinstance(d, dict) else []:
+        if isinstance(it, dict) and isinstance(it.get("path"), str) and it["path"].startswith(old):
+            it["path"] = new + it["path"][len(old):]; n += 1
+    if n:
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, f)
+    return n
+
+
+@app.post("/api/roots/relocate")
+def roots_relocate(b: RootBody):
+    """The folder of a registered root was moved (another drive, another PC, a renamed folder): point everything at the new
+    place instead of importing it again. Rewrites the image paths in every table (features, tags, "not this" marks,
+    estimates), renames the thumbnails, updates the board (board_state.json and the saved boards in the default folder),
+    then looks for differences (a normal refresh: only files that really changed are processed)."""
+    if JOB["running"]:
+        raise HTTPException(409, BUSY)
+    roots = read_roots()
+    r = next((x for x in roots if x["name"] == b.name), None)
+    if r is None:
+        raise HTTPException(404, "そのフォルダは登録されていません。")
+    p = Path(b.path.strip().strip('"'))
+    if not b.path.strip() or not p.is_dir():
+        raise HTTPException(400, "新しい場所のフォルダが見つかりません。パスを確かめてください。")
+    newn = os.path.normcase(os.path.abspath(p))
+    for x in roots:
+        if x is r:
+            continue
+        o = os.path.normcase(os.path.abspath(x["path"]))
+        if newn == o or newn.startswith(o + os.sep) or o.startswith(newn + os.sep):
+            raise HTTPException(400, f"登録済みの「{x['name']}」と重なっています。")
+    old, new = _prefix(r["path"]), _prefix(str(p))
+    if os.path.normcase(old) == os.path.normcase(new):
+        raise HTTPException(400, "いまと同じ場所です。")
+    con = connect()
+    paths = [row[0] for row in con.execute("SELECT path FROM images WHERE source=?", (r["name"],))]
+    mine = [q for q in paths if q.startswith(old)]
+    # are the same pictures really there? (checked on up to 300 of them; a refresh afterwards handles the rest)
+    sample = mine[:: max(1, len(mine) // 300)][:300]
+    found = sum(1 for q in sample if os.path.isfile(new + q[len(old):]))
+    if sample and found == 0 and not b.force:
+        con.close()
+        raise HTTPException(400, f"新しい場所に、このフォルダの画像が見つかりませんでした（{len(sample)}枚を確かめました）。"
+                                 "フォルダの中の階層が同じか、確かめてください。")
+    n = ln = len(old)
+    for t in PATH_TABLES_KEYED:
+        con.execute(f"UPDATE OR REPLACE {t} SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?", (new, n + 1, ln, old))
+    for t in PATH_TABLES_PAIRS:     # a row already at the new place wins; the old duplicate is dropped
+        con.execute(f"UPDATE OR IGNORE {t} SET path = ? || substr(path, ?) WHERE substr(path, 1, ?) = ?", (new, n + 1, ln, old))
+        con.execute(f"DELETE FROM {t} WHERE substr(path, 1, ?) = ?", (ln, old))
+    con.commit()
+    con.close()
+    renamed = 0
+    for q in mine:                  # thumbnails are named after the image path
+        a = THUMB_DIR / (hashlib.sha1(q.encode("utf-8")).hexdigest() + ".jpg")
+        z = THUMB_DIR / (hashlib.sha1((new + q[len(old):]).encode("utf-8")).hexdigest() + ".jpg")
+        if a.exists() and not z.exists():
+            try:
+                a.rename(z); renamed += 1
+            except OSError:
+                pass
+    board = _rebase_board_file(BOARD_STATE, old, new)
+    saved = sum(_rebase_board_file(f, old, new) > 0 for f in BOARD_DIR.glob("*.board.json")) if BOARD_DIR.is_dir() else 0
+    r["path"] = str(p)
+    write_roots(roots)
+    reload_store()
+    start_job()                     # pick up what differs (new / removed files); unchanged files are not processed again
+    return {"ok": True, "images": len(mine), "checked": len(sample), "found": found, "thumbs": renamed,
+            "board": board, "saved_boards": saved}
 
 
 @app.post("/api/roots/refresh")
