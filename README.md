@@ -33,9 +33,9 @@
 
 | もの | 理由 | 入手方法 |
 |---|---|---|
-| `python\`(Python本体とライブラリ) | 約240MB | 下の「動かし方」 |
-| `models\clip\`(検索用モデル) | 約2.6GB。重みのライセンスが明記されていない | 下の「動かし方」 |
-| `illust.db` `roots.json` `board_state.json` `thumbs\` `ボード\` | 使う人のデータ | アプリが作ります |
+| `python\`(Python本体とライブラリ) | 容量が大きいため(約240MB) | `セットアップ.bat` が入れます |
+| `models\clip\`(検索用モデル) | 容量が大きいため(約2.6GB)。また、重みのライセンスが明記されていないため | `セットアップ.bat` が入れます |
+| `illust.db` `roots.json` `board_state.json` `thumbs\` `ボード\` | 使う人ごとのデータのため | アプリが作ります |
 
 骨格推定のモデル(`models\pose\rtmpose_t.onnx`、約13MB、Apache-2.0)は、入っています。
 
