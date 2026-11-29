@@ -2,8 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta name="install" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ボード - 資料検索</title>
+<title>ボード - Local Ref Search</title>
 <link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <script>
@@ -12,6 +13,23 @@
     try { t = localStorage.getItem("theme"); } catch (e) {}
     if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.dataset.theme = t;
+  })();
+</script>
+<script>
+  /* Copies of this app in different folders all run at http://127.0.0.1:8000, so they share the browser's storage. The board's
+     data is kept under a name that includes this folder's own id (the server writes it into the meta tag), so copies do not mix. */
+  var INSTALL = (document.querySelector('meta[name="install"]') || {}).content || "";
+  function skey(k) { return INSTALL ? k + "@" + INSTALL : k; }
+  (function () {   // data saved before this change (no id): moved to the first copy that is opened, once
+    if (!INSTALL) return;
+    ["board", "board_inbox", "board_proj"].forEach(function (k) {
+      try {
+        var v = localStorage.getItem(k);
+        if (v === null) return;
+        if (localStorage.getItem(skey(k)) === null) localStorage.setItem(skey(k), v);
+        localStorage.removeItem(k);
+      } catch (e) {}
+    });
   })();
 </script>
 <style>
@@ -200,8 +218,8 @@ let selId = null;
 let projName = "";              // the saved board that is shown now (this visit only)
 
 /* ---------- storage ---------- */
-function save() { try { localStorage.setItem("board", JSON.stringify(items)); } catch (e) {} }
-function load() { try { const a = JSON.parse(localStorage.getItem("board") || "[]"); if (Array.isArray(a)) items = a.filter(i => i && typeof i.path === "string" && i.path); } catch (e) { items = []; } }
+function save() { try { localStorage.setItem(skey("board"), JSON.stringify(items)); } catch (e) {} }
+function load() { try { const a = JSON.parse(localStorage.getItem(skey("board")) || "[]"); if (Array.isArray(a)) items = a.filter(i => i && typeof i.path === "string" && i.path); } catch (e) { items = []; } }
 
 /* ---------- drawing ---------- */
 const els = new Map();
@@ -334,11 +352,11 @@ function addImage(path) {
 function takeInbox() {
   if (!view.clientWidth) return;      // hidden (another tab is showing): wait, so pictures land in the middle of the view; the resize on showing calls this again
   let inbox = [];
-  try { inbox = JSON.parse(localStorage.getItem("board_inbox") || "[]"); localStorage.setItem("board_inbox", "[]"); } catch (e) {}
+  try { inbox = JSON.parse(localStorage.getItem(skey("board_inbox")) || "[]"); localStorage.setItem(skey("board_inbox"), "[]"); } catch (e) {}
   inbox.filter(p => typeof p === "string" && p).forEach(addImage);
 }
 addEventListener("storage", e => {
-  if (e.key === "board_inbox") takeInbox();
+  if (e.key === skey("board_inbox")) takeInbox();
   if (e.key === "theme" && e.newValue) { document.documentElement.dataset.theme = e.newValue; fitSurface(); }       // the dot colour follows the theme
 });
 
@@ -542,8 +560,8 @@ $("#bclear").onclick = () => {
 /* Which saved file the board on screen came from (kept in the browser, so it survives a restart):
    dir ("" = the default folder), name, path (the file), sig (what the board looked like when it was saved / opened). */
 let proj = { dir: "", name: "", path: "", sig: "" };
-try { const p = JSON.parse(localStorage.getItem("board_proj") || "{}"); if (p && typeof p === "object") proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; } catch (e) {}
-const saveProj = () => { try { localStorage.setItem("board_proj", JSON.stringify(proj)); } catch (e) {} };
+try { const p = JSON.parse(localStorage.getItem(skey("board_proj")) || "{}"); if (p && typeof p === "object") proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; } catch (e) {}
+const saveProj = () => { try { localStorage.setItem(skey("board_proj"), JSON.stringify(proj)); } catch (e) {} };
 /* What a save would write: the pictures and where / how big / how turned they are (not "ar", which is only a cache). */
 const boardSig = () => JSON.stringify(items.map(i => [i.path, Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), i.fx < 0 ? -1 : 1,
                                                        Math.round((i.pr || 0) * 10), (i.c || [0, 0, 0, 0]).map(v => Math.round(v * 1000))]));

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from tokenizers import Tokenizer
 
@@ -289,9 +289,38 @@ def items_of(order):
     return [{"id": int(i)} for i in order]
 
 
+def install_id() -> str:
+    """This folder's own id. Copies of the app in different folders all use http://127.0.0.1:8000, so they share the browser's
+    storage; the pages keep the board's data under names that include this id, so copies do not mix. Kept in the file
+    "install.id" in this folder (made the first time): it moves with the folder, and a copied folder (same data) keeps it."""
+    f = HERE / "install.id"
+    try:
+        v = f.read_text(encoding="ascii").strip()
+        if re.fullmatch(r"[0-9a-f]{12}", v):
+            return v
+    except OSError:
+        pass
+    v = hashlib.sha256(os.urandom(16)).hexdigest()[:12]
+    try:
+        f.write_text(v, encoding="ascii")
+    except OSError:
+        pass
+    return v
+
+
+INSTALL_ID = install_id()
+
+
+def page(name: str):
+    """A page, with this folder's id written into <meta name="install">."""
+    html = (STATIC_DIR / name).read_text(encoding="utf-8")
+    html = html.replace('<meta name="install" content="">', f'<meta name="install" content="{INSTALL_ID}">', 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    return page("index.html")
 
 
 @app.get("/icon.png")
@@ -308,7 +337,7 @@ def favicon():
 
 @app.get("/board")
 def board():
-    return FileResponse(STATIC_DIR / "board.html", headers={"Cache-Control": "no-cache"})
+    return page("board.html")
 
 
 # --------------------------------------------------------------------------- board projects (saved boards)

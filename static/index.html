@@ -2,8 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta name="install" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>資料検索</title>
+<title>Local Ref Search</title>
 <link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <script>
@@ -13,6 +14,23 @@
     try { t = localStorage.getItem("theme"); } catch (e) {}
     if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.dataset.theme = t;
+  })();
+</script>
+<script>
+  /* Copies of this app in different folders all run at http://127.0.0.1:8000, so they share the browser's storage. The board's
+     data is kept under a name that includes this folder's own id (the server writes it into the meta tag), so copies do not mix. */
+  var INSTALL = (document.querySelector('meta[name="install"]') || {}).content || "";
+  function skey(k) { return INSTALL ? k + "@" + INSTALL : k; }
+  (function () {   // data saved before this change (no id): moved to the first copy that is opened, once
+    if (!INSTALL) return;
+    ["board", "board_inbox", "board_proj"].forEach(function (k) {
+      try {
+        var v = localStorage.getItem(k);
+        if (v === null) return;
+        if (localStorage.getItem(skey(k)) === null) localStorage.setItem(skey(k), v);
+        localStorage.removeItem(k);
+      } catch (e) {}
+    });
   })();
 </script>
 <style>
@@ -231,7 +249,7 @@
 </style>
 </head>
 <body>
-<div id="offline" hidden>検索サーバーが止まっています。デスクトップの「資料検索」から起動し直して、このページを再読み込みしてください。</div>
+<div id="offline" hidden>検索サーバーが止まっています。「Local Ref Search」のショートカットから起動し直して、このページを再読み込みしてください。</div>
 <nav id="tabs" role="tablist">
   <button role="tab" id="tabsearch" aria-selected="true" title="検索" aria-label="検索">
     <svg viewBox="0 0 38 20" aria-hidden="true"><circle cx="21" cy="8" r="5.2" fill="none" stroke-width="1.9"/><path d="M17.2 11.8 L12.6 16.4" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
@@ -1003,9 +1021,9 @@ $("#dboard").onclick = async () => {
   try {
     const d = await call("/api/image/" + state.cur);
     if (!d.path) throw new Error("old server");      // the server was not restarted after an update
-    const inbox = JSON.parse(localStorage.getItem("board_inbox") || "[]");
+    const inbox = JSON.parse(localStorage.getItem(skey("board_inbox")) || "[]");
     inbox.push(d.path);
-    localStorage.setItem("board_inbox", JSON.stringify(inbox));
+    localStorage.setItem(skey("board_inbox"), JSON.stringify(inbox));
   } catch (e) { alert("ボードに渡せませんでした。アプリを一度終了して、起動し直してください。"); return; }
   waiting++; $("#boardbadge").textContent = "+" + waiting; $("#boardbadge").hidden = false;   // stay here: more can be pasted
   const b = $("#dboard"); b.textContent = "貼りました"; setTimeout(() => { b.textContent = "ボードに貼る"; }, 1400);

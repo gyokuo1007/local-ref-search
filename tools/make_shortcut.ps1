@@ -16,7 +16,7 @@ if (-not (Test-Path (Join-Path $root "python\pythonw.exe"))) {    # got from Git
             [void][System.Windows.Forms.MessageBox]::Show(
                 "まだセットアップされていません。" + [Environment]::NewLine + [Environment]::NewLine +
                 "このフォルダの「セットアップ.bat」をダブルクリックしてください（Python と検索用モデルを、このフォルダの中に入れます。約3GBのダウンロードです）。",
-                "資料検索", "OK", "Warning")
+                "Local Ref Search", "OK", "Warning")
         } catch { }
     }
     exit 1
@@ -27,7 +27,7 @@ $s.TargetPath = Join-Path $root "python\pythonw.exe"           # no console wind
 $s.Arguments = '-I -X utf8 "' + (Join-Path $root "run.pyw") + '"'
 $s.WorkingDirectory = $root
 $s.IconLocation = (Join-Path $root "icon.ico") + ",0"
-$s.Description = "資料検索を起動"
+$s.Description = "Local Ref Search を起動"
 $s.Save()
 
 # the question: also put the shortcut on the desktop? (the desktop may be in OneDrive: ask Windows where it is)
@@ -41,13 +41,13 @@ if (-not $answer -and -not $Quiet -and $deskLnk) {
             "このフォルダの中に、「$NAME」のショートカットを作りました。" + [Environment]::NewLine + [Environment]::NewLine +
             "デスクトップにも、ショートカットを置きますか？" + [Environment]::NewLine +
             "（「いいえ」のときは、フォルダの中のショートカットを、使いやすい場所にコピーしてください。）",
-            "資料検索", "YesNo", "Question")
+            "Local Ref Search", "YesNo", "Question")
         $answer = if ($r -eq [System.Windows.Forms.DialogResult]::Yes) { "yes" } else { "no" }
     } catch { }
 }
 if ($answer -eq "yes" -and $deskLnk) {
     Copy-Item $lnk $deskLnk -Force          # replaces an old one (for example after the folder was moved)
     if (-not $Quiet -and -not $Desktop) {
-        try { [void][System.Windows.Forms.MessageBox]::Show("デスクトップに「$NAME」を置きました。ダブルクリックで起動します。", "資料検索", "OK", "Information") } catch { }
+        try { [void][System.Windows.Forms.MessageBox]::Show("デスクトップに「$NAME」を置きました。ダブルクリックで起動します。", "Local Ref Search", "OK", "Information") } catch { }
     }
 }

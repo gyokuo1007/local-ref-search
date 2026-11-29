@@ -51,7 +51,7 @@ def find_app_browser():
     return None
 
 
-def set_window_icons(seconds=5, title_prefix="資料検索"):
+def set_window_icons(seconds=5, title_prefix="Local Ref Search"):
     """Give the app window our own icon. Edge makes the taskbar icon from a 32px favicon, which looks jagged when Windows
     enlarges it; here the window gets big (128px) and small (32px) icons straight from icon.ico instead.
     Done again every 0.2 s for 5 s, because Edge sets its own icon when the page's favicon has loaded."""
