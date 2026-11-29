@@ -92,6 +92,18 @@
 - 検索: 多言語CLIP(M-CLIP XLM-Roberta-Large-Vit-B-16Plus の ONNX 版)
 - 骨格: RTMPose-t(MMPose)
 
+## 謝辞
+
+コード・仕様書の作成とデバッグには Claude Code(Anthropic)を使いました。
+Developed with the help of Claude Code (Anthropic).
+
+次のプロジェクト・公開データに感謝します。
+
+- 検索用モデル: [M-CLIP](https://github.com/FreddeFrallan/Multilingual-Clip)、[OpenCLIP](https://github.com/mlfoundations/open_clip)、ONNX 版を公開している [immich](https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus)
+- 骨格推定: [MMPose](https://github.com/open-mmlab/mmpose)(RTMPose)
+- 実行環境: [Python](https://www.python.org/)、[ONNX Runtime](https://onnxruntime.ai/)、[FastAPI](https://fastapi.tiangolo.com/) ほか、[licenses](licenses) フォルダにあるライブラリ
+- 画面の画像: [シカゴ美術館](https://www.artic.edu/open-access/open-access-images)、[NASA](https://images.nasa.gov/)(パブリックドメイン)
+
 ## ライセンス
 
 このアプリのコードは、[MIT ライセンス](LICENSE)です。
