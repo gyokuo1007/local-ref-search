@@ -1,6 +1,7 @@
 ﻿# Sets up this app folder after getting it from GitHub: Python (the official python.org build), the libraries, and the search model.
 # Everything goes INSIDE this folder; nothing is installed in Windows (no registry, no AppData, no PATH).
-# Safe to run again: whatever is already there is skipped. Started by "セットアップ.bat".
+# Started by "セットアップ.bat" every time: when everything is already there it only makes the shortcut (no window text);
+# otherwise it sets up what is missing first. Safe to run again: whatever is already there is skipped.
 # Keep this file UTF-8 WITH a BOM, so Windows PowerShell 5.1 reads the Japanese correctly.
 param([switch]$Quiet)                               # -Quiet: no message box at the end (for tests)
 $ErrorActionPreference = "Stop"
@@ -37,9 +38,18 @@ function Test-Py {                                  # true when the command work
     $ErrorActionPreference = $old; return $ok
 }
 
-Say "資料検索のセットアップを始めます。"
+# ---- everything already there (the usual case): only the shortcut ----
+$LIB_CHECK = "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter"
+function Test-Model { (Test-Path (Join-Path $clip "config.json")) -and (Test-Path (Join-Path $clip "visual\model.onnx")) -and
+                      (Test-Path (Join-Path $clip "textual\model.onnx")) -and (Test-Path (Join-Path $clip "textual\tokenizer.json")) }
+if ((Test-Path $pyexe) -and (Test-Path (Join-Path $py "pythonw.exe")) -and (Test-Path (Join-Path $py "msvcp140.dll")) -and (Test-Model) -and (Test-Py -c $LIB_CHECK)) {
+    & (Join-Path $PSScriptRoot "make_shortcut.ps1") -Quiet:$Quiet
+    exit $LASTEXITCODE
+}
+
+Say "資料検索の、初回のセットアップを始めます（足りない部品を、このフォルダに入れます）。"
 Say "場所: $root"
-Say "（すべて、このフォルダの中に置きます。Windows には、何もインストールしません。）"
+Say "（すべてこのフォルダの中にダウンロードします。）"
 
 # ---- free space ----
 $drive = Get-PSDrive -Name ($root.Substring(0, 1))
@@ -70,7 +80,7 @@ if (Test-Path $pyexe) {
 
 # ---- 2. libraries ----
 Step "2/4 ライブラリ"
-if (Test-Py -c "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter") {
+if (Test-Py -c $LIB_CHECK) {
     Say "入っています。飛ばします。"
 } else {
     $env:PIP_CONFIG_FILE = "nul"                    # ignore any pip settings of this PC
@@ -99,9 +109,7 @@ Say "完了。"
 
 # ---- 4. search model ----
 Step "4/4 検索用モデル（多言語 CLIP）"
-$have = (Test-Path (Join-Path $clip "config.json")) -and (Test-Path (Join-Path $clip "visual\model.onnx")) -and
-        (Test-Path (Join-Path $clip "textual\model.onnx")) -and (Test-Path (Join-Path $clip "textual\tokenizer.json"))
-if ($have) {
+if (Test-Model) {
     Say "入っています。飛ばします。"
 } else {
     Say "Hugging Face からダウンロードしています（約2.6GB。回線によって、数分〜数十分かかります）…"
@@ -117,6 +125,6 @@ if ($have) {
 # ---- done ----
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 Step "セットアップが終わりました"
-Say "続けて、このフォルダの中に「資料検索」のショートカットを作ります。"
+Say "続けて、このフォルダの中に「Local Ref Search」のショートカットを作ります（デスクトップにも置くかを、聞きます）。"
 & (Join-Path $PSScriptRoot "make_shortcut.ps1") -Quiet:$Quiet
-Say "できたショートカットを、デスクトップなどにコピーして、ダブルクリックで起動してください。"
+Say "ショートカットを、ダブルクリックで起動してください。"
