@@ -270,6 +270,39 @@ def parse_query(q, off):
 # --------------------------------------------------------------------------- search
 app = FastAPI()
 
+# Only this app's own pages may use the server. It listens on 127.0.0.1 only, but a web page open in an ordinary browser
+# on the same PC can still send requests to it:
+# - Host must be this PC's own name (127.0.0.1 / localhost / [::1]). This stops "DNS rebinding", where another site's
+#   name is pointed at 127.0.0.1 so that its page could read the answers (pictures, boards, folder names).
+# - A request that changes something (anything but GET / HEAD / OPTIONS) is refused when the browser says it comes from
+#   any other page (Origin is not this app's own, or Sec-Fetch-Site is not same-origin), also another program's page
+#   on this PC. Browsers always send these for such requests; requests without them (run.pyw, scripts on this PC) are
+#   allowed.
+LOCAL_NAMES = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _host_name(value):
+    v = (value or "").strip().lower()
+    if v.startswith("["):
+        return v[: v.find("]") + 1] if "]" in v else v
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+@app.middleware("http")
+async def only_local_pages(request: Request, call_next):
+    from fastapi.responses import PlainTextResponse
+    if _host_name(request.headers.get("host")) not in LOCAL_NAMES:
+        return PlainTextResponse("このアプリは、このPCの中からだけ使えます。", status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        host = (request.headers.get("host") or "").strip().lower()
+        # same origin only: also not another program's page on this PC (for example localhost:3000)
+        if origin is not None and origin.strip().lower() != "http://" + host:
+            return PlainTextResponse("ほかのサイトからの操作は受け付けません。", status_code=403)
+        if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
+            return PlainTextResponse("ほかのサイトからの操作は受け付けません。", status_code=403)
+    return await call_next(request)
+
 
 def mask_of(idxs):
     m = np.zeros(len(S.paths), dtype=bool)
