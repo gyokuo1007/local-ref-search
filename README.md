@@ -12,12 +12,24 @@
 
 ## 画面
 
-| | |
-|---|---|
-| ![フォルダの登録](docs/images/01-folder.png) | ![画像の拡大表示とタグ付け](docs/images/02-tag.png) |
-| **1. フォルダを登録する**<br>資料の入ったフォルダを選んで「追加して取り込む」を押すと、画像を読み込みます。 | **2. 画像にタグを付ける**<br>画像を開いて、タグを入力して Enter。似た画像を探したり、ボードに貼ったりもできます。 |
-| ![タグの候補を仕分ける画面](docs/images/03-suggest.png) | ![ボード](docs/images/04-board.png) |
-| **3. 似た画像にまとめてタグ付け**<br>タグ一覧で右クリック、または画像の画面でタグをクリックすると、似た画像が候補に並びます。○✕で仕分けると、まとめてタグが付きます。仕分けるほど、精度が上がります。 | **4. ボードに並べる**<br>画像を自由に並べて、資料の一覧を作れます。上のボタンで、検索とボードを切り替えます。 |
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/01-folder.png" width="100%" alt="フォルダの登録"></td>
+<td width="50%" valign="top"><img src="docs/images/02-tag.png" width="100%" alt="画像の拡大表示とタグ付け"></td>
+</tr>
+<tr>
+<td valign="top"><b>1. フォルダを登録する</b><br>資料の入ったフォルダを選んで「追加して取り込む」を押すと、画像を読み込みます。</td>
+<td valign="top"><b>2. 画像にタグを付ける</b><br>画像を開いて、タグを入力して Enter。似た画像を探したり、ボードに貼ったりもできます。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/03-suggest.png" width="100%" alt="タグの候補を仕分ける画面"></td>
+<td width="50%" valign="top"><img src="docs/images/04-board.png" width="100%" alt="ボード"></td>
+</tr>
+<tr>
+<td valign="top"><b>3. 似た画像にまとめてタグ付け</b><br>タグ一覧で右クリック、または画像の画面でタグをクリックすると、似た画像が候補に並びます。○✕で仕分けると、まとめてタグが付きます。仕分けるほど、精度が上がります。</td>
+<td valign="top"><b>4. ボードに並べる</b><br>画像を自由に並べて、資料の一覧を作れます。上のボタンで、検索とボードを切り替えます。</td>
+</tr>
+</table>
 
 画面の画像は、[シカゴ美術館](https://www.artic.edu/open-access/open-access-images)と [NASA](https://images.nasa.gov/) のパブリックドメインの作品・写真を使っています。
 
