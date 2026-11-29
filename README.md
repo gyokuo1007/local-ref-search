@@ -17,7 +17,7 @@
 | ![フォルダの登録](docs/images/01-folder.png) | ![画像の拡大表示とタグ付け](docs/images/02-tag.png) |
 | **1. フォルダを登録する**<br>資料の入ったフォルダを選んで「追加して取り込む」を押すと、画像を読み込みます。 | **2. 画像にタグを付ける**<br>画像を開いて、タグを入力して Enter。似た画像を探したり、ボードに貼ったりもできます。 |
 | ![タグの候補を仕分ける画面](docs/images/03-suggest.png) | ![ボード](docs/images/04-board.png) |
-| **3. タグを広げる**<br>タグをクリックすると、似た画像が候補に並びます。○✕で仕分けるほど、精度が上がります。 | **4. ボードに並べる**<br>画像を自由に並べて、資料の一覧を作れます。上のボタンで、検索とボードを切り替えます。 |
+| **3. 似た画像にまとめてタグ付け**<br>タグ一覧で右クリック、または画像の画面でタグをクリックすると、似た画像が候補に並びます。○✕で仕分けると、まとめてタグが付きます。仕分けるほど、精度が上がります。 | **4. ボードに並べる**<br>画像を自由に並べて、資料の一覧を作れます。上のボタンで、検索とボードを切り替えます。 |
 
 画面の画像は、[シカゴ美術館](https://www.artic.edu/open-access/open-access-images)と [NASA](https://images.nasa.gov/) のパブリックドメインの作品・写真を使っています。
 
@@ -35,7 +35,7 @@
 |---|---|---|
 | `python\`(Python本体とライブラリ) | 容量が大きいため(約240MB) | `セットアップ.bat` が入れます |
 | `models\clip\`(検索用モデル) | 容量が大きいため(約2.6GB)。また、モデルの学習データ(重み)の配布条件が、入手元に書かれていないため | `セットアップ.bat` が入れます |
-| `illust.db` `roots.json` `board_state.json` `palette.json` `thumbs\` `images\` `ボード\` | 使う人ごとのデータのため | アプリが作ります |
+| `illust.db` `roots.json` `board_state.json` `palette.json` `thumbs\` `images\` `ボード\` `webview\` | 使う人ごとのデータのため | アプリが作ります |
 
 骨格推定のモデル(`models\pose\rtmpose_t.onnx`、約13MB、Apache-2.0)は、入っています。
 
@@ -76,6 +76,7 @@
 | `images\` | ボードにドラッグ&ドロップした画像 |
 | `palette.json` | 文字カードの色のプリセット |
 | `ボード\` | 保存したボード(`*.board.json`) |
+| `webview\` | ウィンドウの設定(ダークモードなど) |
 
 ### 新しいバージョンに更新する・データを引き継ぐ
 1. アプリを終了します(ウィンドウを閉じて、10秒ほど待ちます)。**起動中にコピーしないでください**(データは起動したときに読み込まれるため)。
@@ -107,7 +108,7 @@
 ## しくみ(概要)
 
 - サーバー: Python(FastAPI / uvicorn)、SQLite、ONNX Runtime(DirectML)
-- 画面: 素の HTML / CSS / JavaScript(ビルド工程なし、外部ライブラリなし)。Edge(または Chrome)のアプリモードで、専用のウィンドウとして開きます。
+- 画面: 素の HTML / CSS / JavaScript(ビルド工程なし、外部ライブラリなし)。[pywebview](https://pywebview.flowrl.com/)(Windows に入っている WebView2)の専用ウィンドウで開きます。使えないときは、Edge(または Chrome)のアプリモードで開きます。
 - 検索: 多言語CLIP(M-CLIP XLM-Roberta-Large-Vit-B-16Plus の ONNX 版)
 - 骨格: RTMPose-t(MMPose)
 
@@ -120,7 +121,7 @@ Developed with the help of Claude Code (Anthropic).
 
 - 検索用モデル: [M-CLIP](https://github.com/FreddeFrallan/Multilingual-Clip)、[OpenCLIP](https://github.com/mlfoundations/open_clip)、ONNX 版を公開している [immich](https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus)
 - 骨格推定: [MMPose](https://github.com/open-mmlab/mmpose)(RTMPose)
-- 実行環境: [Python](https://www.python.org/)、[ONNX Runtime](https://onnxruntime.ai/)、[FastAPI](https://fastapi.tiangolo.com/) ほか、[licenses](licenses) フォルダにあるライブラリ
+- 実行環境: [Python](https://www.python.org/)、[ONNX Runtime](https://onnxruntime.ai/)、[FastAPI](https://fastapi.tiangolo.com/)、[pywebview](https://github.com/r0x0r/pywebview) ほか、[licenses](licenses) フォルダにあるライブラリ
 - 画面の画像: [シカゴ美術館](https://www.artic.edu/open-access/open-access-images)、[NASA](https://images.nasa.gov/)(パブリックドメイン)
 
 ## ライセンス

@@ -577,6 +577,7 @@ function openMenu(x, y) {
   if (grp.length) en.push("-", ...grp);
   if (list.length > 1) en.push("-", "#きれいに並べる", ["格子状に並べる", () => arrange("grid"), false, "", "sub"], ["横一列に並べる", () => arrange("row"), false, "", "sub"],
                                 ["縦一列に並べる", () => arrange("col"), false, "", "sub"], ["高さをそろえて並べる", () => arrange("height"), false, "", "sub"]);
+  en.push("-", ["画像として書き出す", exportSelection, false, list.length > 1 ? `${list.length}つ` : ""]);
   en.push("-", ["外す", removeSel, false, "Delete"]);
   ctx.innerHTML = "";
   for (const m of en) {
@@ -1121,6 +1122,102 @@ $("#blg").onclick = () => changeAll(it => { if (it.type === "text") it.fs = Math
    (a turned or trimmed picture counts with its outline on the board). Reading order (top to bottom, then left to right) is kept.
    grid: rows and columns of equal cells; row / col: one line; height: pictures scaled to the same height, in rows of about
    the same width (like a contact sheet; text cards keep their size). */
+/* 画像として書き出す: the selected items drawn into a PNG as they look on the board (turned, trimmed, flipped; text cards with
+   their formatting), on a black (dark theme) or white (light theme) background, at twice the board's size (at most 12000 px a
+   side). The place and name are chosen first in Windows' save dialog (/api/board/pickexport), then the PNG is written there.
+   Text cards are drawn through an SVG <foreignObject> (the card's own html, styles copied); if the browser refuses that,
+   their text is drawn plainly instead. */
+const loadImg = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+function geom(it) {                                   // the visible box (board units) of an item, as paint() lays it out
+  const e = els.get(it.id);
+  if (it.type === "text") return { w: e.offsetWidth, h: e.offsetHeight };
+  const c = it.c || [0, 0, 0, 0];
+  if (it.ar) return { w: it.w * (1 - c[0] - c[2]), h: it.w * it.ar * (1 - c[1] - c[3]) };
+  return { w: e.offsetWidth, h: e.offsetHeight };
+}
+async function cardImage(it, W, H, s) {               // a text card as a picture (W x H board units, rendered at scale s)
+  const e = els.get(it.id), t = e.querySelector(".tx"), cs = getComputedStyle(e), ts = getComputedStyle(t);
+  const wrap = document.createElement("div");
+  wrap.setAttribute("style", `box-sizing:border-box;width:${W}px;height:${H}px;overflow:hidden;background:${cs.backgroundColor};` +
+    `border:${cs.borderTopWidth} solid ${cs.borderTopColor};font-family:${ts.fontFamily};`);
+  const tx = t.cloneNode(true);
+  tx.removeAttribute("contenteditable");
+  tx.setAttribute("style", `--b:${it.fs || 18}px;font-size:${it.fs || 18}px;padding:${ts.padding};line-height:${ts.lineHeight};color:${ts.color};` +
+    `white-space:pre-wrap;overflow-wrap:anywhere;margin:0;`);
+  wrap.appendChild(tx);
+  const xml = new XMLSerializer().serializeToString(wrap)
+    .replace(/<ul/g, '<ul style="margin:.2em 0;padding-left:1.4em"').replace(/<ol/g, '<ol style="margin:.2em 0;padding-left:1.4em"');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * s}" height="${H * s}" viewBox="0 0 ${W} ${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${xml}</foreignObject></svg>`;
+  return loadImg("data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg));
+}
+async function drawSelection(plainText) {
+  const list = items.filter(i => sel.has(i.id));
+  // bounds: the corners of every turned box
+  let L = Infinity, T = Infinity, R = -Infinity, B = -Infinity;
+  for (const it of list) {
+    const g = geom(it), a = (it.r || 0) * Math.PI / 180, co = Math.cos(a), si = Math.sin(a);
+    for (const [px, py] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const dx = px * g.w / 2, dy = py * g.h / 2, x = it.x + dx * co - dy * si, y = it.y + dx * si + dy * co;
+      L = Math.min(L, x); T = Math.min(T, y); R = Math.max(R, x); B = Math.max(B, y);
+    }
+  }
+  const pad = 24; L -= pad; T -= pad; R += pad; B += pad;
+  const s = Math.min(2, 12000 / Math.max(R - L, B - T));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round((R - L) * s)); cv.height = Math.max(1, Math.round((B - T) * s));
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = document.documentElement.dataset.theme === "dark" ? "#000000" : "#ffffff";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingQuality = "high";
+  for (const it of list) {                            // back to front, as on the board
+    const g = geom(it);
+    ctx.save();
+    ctx.setTransform(s, 0, 0, s, -L * s, -T * s);
+    ctx.translate(it.x, it.y); ctx.rotate((it.r || 0) * Math.PI / 180);
+    if (it.type === "text") {
+      if (plainText) {
+        const e = els.get(it.id), cs = getComputedStyle(e), ts = getComputedStyle(e.querySelector(".tx"));
+        ctx.fillStyle = cs.backgroundColor; ctx.fillRect(-g.w / 2, -g.h / 2, g.w, g.h);
+        ctx.strokeStyle = cs.borderTopColor; ctx.lineWidth = 1; ctx.strokeRect(-g.w / 2 + .5, -g.h / 2 + .5, g.w - 1, g.h - 1);
+        const fs = it.fs || 18; ctx.fillStyle = ts.color; ctx.font = `${fs}px ${ts.fontFamily}`; ctx.textBaseline = "top";
+        (it.text || "").split("\n").forEach((line, k) => ctx.fillText(line, -g.w / 2 + fs * .8, -g.h / 2 + fs * .6 + k * fs * 1.5, g.w - fs * 1.6));
+      } else {
+        const im = await cardImage(it, g.w, g.h, s);
+        ctx.drawImage(im, -g.w / 2, -g.h / 2, g.w, g.h);
+      }
+      ctx.restore(); continue;
+    }
+    const img = els.get(it.id).querySelector("img");
+    if (!img || !img.naturalWidth) { ctx.restore(); continue; }      // a picture that could not be loaded is left out
+    const c = it.c || [0, 0, 0, 0], W = it.w, H = it.w * (it.ar || img.naturalHeight / img.naturalWidth);
+    ctx.translate(-g.w / 2, -g.h / 2);
+    ctx.beginPath(); ctx.rect(0, 0, g.w, g.h); ctx.clip();                  // the visible (trimmed) part
+    if (it.fx < 0) { ctx.translate(g.w, 0); ctx.scale(-1, 1); }            // mirrored inside its box
+    const left = -c[0] * W, top = -c[1] * H;
+    ctx.translate(left + W / 2, top + H / 2); ctx.rotate((it.pr || 0) * Math.PI / 180);   // the picture's own turn inside the box
+    ctx.drawImage(img, -W / 2, -H / 2, W, H);
+    ctx.restore();
+  }
+  return cv;
+}
+async function exportSelection() {
+  if (!sel.size || crop) return;
+  if (editing) endEdit();
+  showProj("保存先を選ぶ画面を出しています（ブラウザの後ろに隠れているときは、タスクバーを確かめてください）");
+  let path = "";
+  try { path = (await (await fetch("/api/board/pickexport", { method: "POST" })).json()).path || ""; } catch (e) {}
+  if (!path) { showProj("書き出しをやめました", 3000); return; }
+  showProj("書き出しています…");
+  try {
+    let blob;
+    try { blob = await new Promise((ok, no) => drawSelection(false).then(cv => cv.toBlob(b => b ? ok(b) : no(new Error("png")), "image/png")).catch(no)); }
+    catch (e) { blob = await new Promise((ok, no) => drawSelection(true).then(cv => cv.toBlob(b => b ? ok(b) : no(e), "image/png")).catch(no)); }   // text cards plainly
+    const r = await fetch("/api/board/export?path=" + encodeURIComponent(path), { method: "POST", headers: { "Content-Type": "image/png" }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || "書き出せませんでした");
+    showProj(`書き出しました（${d.name}）`, 6000);
+  } catch (e) { showProj(e.message || "書き出せませんでした", 6000); }
+}
 const GAP = 16;
 function arrange(how) {
   const list = selected(); if (list.length < 2) return;
@@ -1411,7 +1508,13 @@ checkVersion(); setInterval(checkVersion, 60000); addEventListener("focus", chec
     if (!(e.ctrlKey || e.metaKey)) return;
     if (inText(e.target) && TEXT_KEYS.has(k)) return;                                     // editing text: the browser's own editing keys
     e.preventDefault();                                                                   // everything else with Ctrl: not the browser's
-    /* the board's own Ctrl keys (G: group / ungroup) are handled by its keydown listener */
+    /* the board's own Ctrl keys: G (group / ungroup) is handled by its keydown listener; S saves the board here (also while
+       typing in a text card): a board that has a file is saved over it, otherwise (or with Shift) "名前を付けて保存" opens */
+    if (k === "s" && !crop && !document.querySelector("dialog[open]")) {
+      if (editing) endEdit();
+      if (!e.shiftKey && projName && proj.path) overwriteSave();
+      else if (items.length) $("#bsaveas").click();
+    }
   }, true);
   document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });   // page zoom (and pinch)
   const noNav = e => { if (e.button === 3 || e.button === 4) e.preventDefault(); };         // the mouse's back / forward buttons

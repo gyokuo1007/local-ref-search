@@ -8,11 +8,13 @@ board_state.tmp
 palette.json
 palette.tmp
 images/
+書き出し/
 thumbs/
 server.log
 ボード/
 *.board.json
 *.lnk
+webview/
 
 # --- large / downloaded parts (see README: how to set up) ---
 python/

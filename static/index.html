@@ -1063,11 +1063,9 @@ async function renderRoots() {
     move.title = "フォルダを動かしたとき（別のドライブ・別のPCなど）に、タグや特徴を引き継いだまま、新しい場所を指定します";
     if (!r.exists) move.className = "primary";          // the folder is gone from its old place: this is probably what is needed
     move.onclick = () => relocateRoot(r);
-    const detach = document.createElement("button"); detach.textContent = "検索から外す";
-    detach.onclick = () => removeRoot(r, false);
     const purge = document.createElement("button"); purge.textContent = "登録解除"; purge.className = "danger";
     purge.onclick = () => removeRoot(r, true);
-    acts.append(move, detach, purge); row.appendChild(acts); box.appendChild(row);
+    acts.append(move, purge); row.appendChild(acts); box.appendChild(row);
   }
   applyJob(d.job);
   if (d.job.running) pollJob();
@@ -1095,17 +1093,9 @@ function askConfirm(o) {
   });
 }
 
-/* what each button does, shown before anything happens */
+/* what the button does, shown before anything happens (only "登録解除" is left; "検索から外す" was removed) */
 function removeConfirm(r, purge) {
   const n = `<b>${r.count}</b>`;
-  if (!purge) return {
-    title: `「${r.name}」を、検索から外す`, lead: `${n}枚の画像を、検索の対象から外します。`,
-    sections: [
-      { head: "起きること", items: ["検索の対象から外れ、一覧に出なくなります", "画像の特徴と、推定タグが消えます（追加し直すと、特徴は作り直し、推定タグは付け直しになります）"] },
-      { head: "残るもの", items: ["元の画像ファイル（消えません）", "確定したタグと、✕を付けた印（「このタグではない」の記録）", "サムネイルの一時ファイル", "同じフォルダを追加し直すと、確定したタグと✕の印が元に戻ります"] },
-    ],
-    okLabel: "検索から外す",
-  };
   return {
     title: `「${r.name}」の登録を、解除する`, danger: true, lead: `${n}枚の画像について、検索のデータを、すべて消します。<b>元に戻せません。</b>`,
     sections: [

@@ -1,7 +1,10 @@
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
+bottle==0.13.5
+cffi==2.1.1
 click==8.5.1
+clr_loader==0.3.1
 colorama==0.4.6
 fastapi==0.165.0
 filelock==4.3.0
@@ -20,8 +23,10 @@ opentelemetry-api==1.45.2
 packaging==26.3
 pillow==13.0.0
 protobuf==7.36.2
+pycparser==3.12
 pydantic==2.14.4
 pydantic-core==2.50.5
+pythonnet==3.2.1
 pyyaml==6.0.4
 starlette==1.10.0
 sympy==1.14.0

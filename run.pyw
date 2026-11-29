@@ -1,11 +1,16 @@
-"""Start the search server without a console window, then open the page in the browser.
+"""Start Local Ref Search: the app window (pywebview, WebView2) and, if it is not running yet, the search server.
 
-Started by start.vbs (through pythonw). Messages go to server.log.
-If the server is already running, this only opens the page.
-The server stops by itself when the browser page is closed (see watch_pages in app.py).
+Started by the "Local Ref Search" shortcut (through pythonw, no console window).
+- The window is this process. The server is a separate process (this file again, with ILLUST_NO_BROWSER=1), so the
+  page's ↻ (restart) can replace the server while the window stays open; the page reloads itself when it is back.
+- The server stops by itself a little after the last window is closed (see watch_pages in app.py). Messages: server.log.
+- If the server is already running, this only opens another window.
+- The window's data (the light/dark choice and the like) is kept in the "webview" folder inside this app folder.
+- If pywebview / WebView2 cannot be used, the page opens as an Edge (or Chrome) app window, or in the usual browser.
 
-For testing only: ILLUST_NO_BROWSER=1 does not open the browser, ILLUST_KEEP_ALIVE=1 keeps the server running.
-ILLUST_WAIT_FREE=1 (set by the restart button): wait for the old server to leave the port, then start (no new window).
+For testing only: ILLUST_NO_BROWSER=1 starts only the server (no window), ILLUST_KEEP_ALIVE=1 keeps the server running,
+ILLUST_PORT=8011 uses another port. ILLUST_WAIT_FREE=1 (set by the restart button): wait for the old server to leave the
+port, then start the server (no new window).
 """
 import os
 import socket
@@ -21,8 +26,10 @@ HERE = Path(__file__).resolve().parent
 os.chdir(HERE)
 sys.path.insert(0, str(HERE))
 
-HOST, PORT = "127.0.0.1", 8000
+HOST, PORT = "127.0.0.1", int(os.environ.get("ILLUST_PORT") or 8000)
 URL = f"http://{HOST}:{PORT}"
+TITLE = "Local Ref Search"
+ICON = HERE / "icon.ico"
 
 
 def serving():
@@ -33,10 +40,100 @@ def serving():
         return False
 
 
+def start_server():
+    """The server as its own process (no console window)."""
+    exe = Path(sys.executable)
+    if exe.name.lower() == "python.exe" and (exe.parent / "pythonw.exe").exists():
+        exe = exe.parent / "pythonw.exe"
+    env = dict(os.environ, ILLUST_NO_BROWSER="1")
+    env.pop("ILLUST_WAIT_FREE", None)
+    subprocess.Popen([str(exe), "-I", "-X", "utf8", str(Path(__file__).resolve())], cwd=HERE, env=env,
+                     creationflags=0x08000000)                       # CREATE_NO_WINDOW
+
+
+# ---------- the window ----------
+
+LOADING = """<!doctype html><meta charset="utf-8"><style>
+html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;font:15px "Yu Gothic UI","Meiryo",sans-serif;
+color:#555;background:#f6f6f6}@media (prefers-color-scheme:dark){body{color:#bbb;background:#1e1e1e}}</style>
+<body>起動しています…（はじめは少し時間がかかります）</body>"""
+
+FAILED = """<!doctype html><meta charset="utf-8"><style>body{font:15px "Yu Gothic UI","Meiryo",sans-serif;margin:40px;color:#333}</style>
+<body><p>サーバーが起動しませんでした。</p><p>アプリのフォルダにある server.log に、原因が書かれています。</p></body>"""
+
+
+def set_big_icon(hwnd):
+    """The taskbar and Alt+Tab use the window's big icon: give it a large one (256 px) straight from icon.ico, so Windows
+    does not enlarge a small one (which looks jagged)."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    for which, size in ((1, 256), (0, 32)):                          # ICON_BIG, ICON_SMALL
+        h = user32.LoadImageW(None, str(ICON), 1, size, size, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+        if h:
+            user32.SendMessageW(hwnd, 0x0080, which, h)               # WM_SETICON
+
+
+def open_window():
+    """The app window. Returns False if pywebview / WebView2 cannot be used here."""
+    sys.path.insert(0, str(HERE / "vendor"))                         # proxy_tools (pywebview needs it; see tools/setup.ps1)
+    try:
+        import ctypes
+        import webview
+    except Exception:
+        return False
+    try:
+        # our own taskbar group (not "Python"), so the taskbar shows the window's own icon
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LocalRefSearch.App")
+    except Exception:
+        pass
+    win = webview.create_window(TITLE, html=LOADING, width=1280, height=860, min_size=(640, 420),
+                                background_color="#f6f6f6", text_select=True)
+
+    def when_shown():
+        try:
+            set_big_icon(int(win.native.Handle.ToInt64()))
+        except Exception:
+            pass
+
+    def go():
+        for _ in range(1200):                                        # the models take a while to load (up to 10 min)
+            if serving():
+                win.load_url(URL)
+                return
+            time.sleep(0.5)
+        win.load_html(FAILED)
+
+    win.events.shown += when_shown
+    try:
+        storage = HERE / "webview"
+        storage.mkdir(exist_ok=True)
+        webview.start(go, gui="edgechromium", private_mode=False, storage_path=str(storage), icon=str(ICON))
+    except Exception:
+        return False
+    say_goodbye()
+    return True
+
+
+def say_goodbye():
+    """The window was closed. Its page had no chance to tell the server, so tell it here (the server then stops after a few
+    seconds, unless another window is still open)."""
+    import urllib.request
+    try:
+        req = urllib.request.Request(URL + "/api/ping", data=b'{"id": "*", "bye": true}',
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3).close()   # never via a proxy
+    except Exception:
+        pass
+
+
+# ---------- the fallback: an Edge / Chrome app window, or the usual browser ----------
+
 def find_app_browser():
     """Edge (built into Windows 11) or Chrome, to show the page as an app window (no address bar or tabs)."""
-    names = ("msedge.exe", "chrome.exe")
-    for name in names:
+    for name in ("msedge.exe", "chrome.exe"):
         for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
             try:
                 with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}") as k:
@@ -52,90 +149,36 @@ def find_app_browser():
     return None
 
 
-def set_window_icons(seconds=5, title_prefix="Local Ref Search"):
-    """Give the app window our own icon. Edge makes the taskbar icon from a 32px favicon, which looks jagged when Windows
-    enlarges it; here the window gets big (128px) and small (32px) icons straight from icon.ico instead.
-    Done again every 0.2 s for 5 s, because Edge sets its own icon when the page's favicon has loaded."""
-    import ctypes
-    from ctypes import wintypes
-    user32 = ctypes.windll.user32
-    user32.LoadImageW.restype = wintypes.HANDLE
-    ico = str(HERE / "icon.ico")
-
-    def load(size):
-        return user32.LoadImageW(None, ico, 1, size, size, 0x10)       # IMAGE_ICON, LR_LOADFROMFILE
-
-    big, small = load(128), load(32)
-    if not big or not small:
-        return
-    Enum = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-
-    def each(hwnd, _):
-        if not user32.IsWindowVisible(hwnd):
-            return True
-        cls = ctypes.create_unicode_buffer(64)
-        user32.GetClassNameW(hwnd, cls, 64)
-        if cls.value != "Chrome_WidgetWin_1":                          # Edge / Chrome windows
-            return True
-        n = user32.GetWindowTextLengthW(hwnd)
-        buf = ctypes.create_unicode_buffer(n + 1)
-        user32.GetWindowTextW(hwnd, buf, n + 1)
-        if buf.value.startswith(title_prefix):
-            user32.SendMessageW(hwnd, 0x0080, 1, big)                  # WM_SETICON, ICON_BIG
-            user32.SendMessageW(hwnd, 0x0080, 0, small)                # ICON_SMALL
-        return True
-
-    cb = Enum(each)
-    end = time.time() + seconds
-    while time.time() < end:
-        user32.EnumWindows(cb, 0)
-        time.sleep(0.2)
-
-
-def show_page(wait=False):
-    if os.environ.get("ILLUST_NO_BROWSER"):
-        return
+def open_browser():
+    for _ in range(1200):
+        if serving():
+            break
+        time.sleep(0.5)
     exe = find_app_browser()
     if exe:
         try:
             subprocess.Popen([exe, f"--app={URL}", "--window-size=1280,860"])
-            if wait:                                                   # this process is about to exit: do it here
-                set_window_icons()
-            else:
-                threading.Thread(target=set_window_icons, daemon=True).start()
             return
         except OSError:
             pass
-    webbrowser.open(URL)                      # no Edge/Chrome: an ordinary browser tab
+    webbrowser.open(URL)
 
 
-def open_page_when_ready():
-    for _ in range(600):                      # the models take a while to load
-        if serving():
-            if os.environ.get("ILLUST_WAIT_FREE"):
-                # restarted from the page's ↻: the window is already open and reloads itself as soon as this server answers,
-                # and Edge then puts its own (blurry) icon back. Give the window our icons again for a while.
-                set_window_icons(seconds=15)
-            else:
-                show_page()
-            return
-        time.sleep(0.5)
+# ---------- start ----------
 
-
-if os.environ.get("ILLUST_WAIT_FREE"):         # restarting: the old server is about to exit
-    for _ in range(150):
-        if not serving():
-            break
-        time.sleep(0.2)
-if serving():
-    show_page(wait=True)
-    raise SystemExit
-
-# pythonw has no console: send everything to a log file
-sys.stdout = sys.stderr = open(HERE / "server.log", "w", encoding="utf-8", buffering=1)
-
-threading.Thread(target=open_page_when_ready, daemon=True).start()
-
-import uvicorn  # noqa: E402
-
-uvicorn.run("app:app", host=HOST, port=PORT)
+if os.environ.get("ILLUST_NO_BROWSER"):                              # the server
+    if os.environ.get("ILLUST_WAIT_FREE"):                           # restarting: the old server is about to exit
+        for _ in range(150):
+            if not serving():
+                break
+            time.sleep(0.2)
+    if serving():
+        raise SystemExit
+    sys.stdout = sys.stderr = open(HERE / "server.log", "w", encoding="utf-8", buffering=1)   # pythonw has no console
+    import uvicorn  # noqa: E402
+    uvicorn.run("app:app", host=HOST, port=PORT)
+else:                                                                # the window
+    if not serving():
+        start_server()
+    if not open_window():
+        open_browser()

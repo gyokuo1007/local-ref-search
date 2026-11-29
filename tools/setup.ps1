@@ -61,7 +61,7 @@ function Make-Shortcuts {
 function Close-Window { if (-not $Quiet) { Say ""; [void](Read-Host "Enter キーを押すと、この画面を閉じます") } }
 
 # ---- everything already there (the usual case): only the shortcut ----
-$LIB_CHECK = "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter"
+$LIB_CHECK = "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter, pythonnet, clr_loader, bottle; import importlib.util as u; assert u.find_spec('webview')"
 function Test-Model { (Test-Path (Join-Path $clip "config.json")) -and (Test-Path (Join-Path $clip "visual\model.onnx")) -and
                       (Test-Path (Join-Path $clip "textual\model.onnx")) -and (Test-Path (Join-Path $clip "textual\tokenizer.json")) }
 if ((Test-Path $pyexe) -and (Test-Path (Join-Path $py "pythonw.exe")) -and (Test-Path (Join-Path $py "msvcp140.dll")) -and (Test-Model) -and (Test-Py -c $LIB_CHECK)) {
@@ -113,6 +113,9 @@ if (Test-Py -c $LIB_CHECK) {
     Say "ダウンロードして入れています（約250MB。数分かかります）…"
     try {
         Run-Py -m pip install --no-cache-dir --no-warn-script-location --only-binary=:all: -r (Join-Path $root "requirements.txt")
+        # the app window (pywebview). Its other parts are in requirements.txt; the one it needs that has no ready-made
+        # package (proxy_tools, one small file) is kept in this app's "vendor" folder, so nothing is built here.
+        Run-Py -m pip install --no-cache-dir --no-warn-script-location --only-binary=:all: --no-deps "pywebview==6.2.1"
     } catch { Fail "ライブラリを入れられませんでした。インターネットの接続を確かめてください。" }
     # pip and the small launchers it makes (Scripts\*.exe, unsigned) are not needed to run the app
     Remove-Item (Join-Path $py "Scripts") -Recurse -Force -ErrorAction SilentlyContinue

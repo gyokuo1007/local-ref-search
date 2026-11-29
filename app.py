@@ -1137,7 +1137,10 @@ class Ping(BaseModel):
 @app.post("/api/ping")
 def ping(b: Ping):
     if b.bye:
-        _pages.pop(b.id, None)
+        if b.id == "*":         # an app window was closed (sent by run.pyw: its page cannot say goodbye itself). Pages
+            _pages.clear()      # still open in other windows ping again within 5 s, well inside GRACE
+        else:
+            _pages.pop(b.id, None)
     else:
         _pages[b.id] = time.monotonic()
         _seen_page[0] = True
@@ -1329,6 +1332,56 @@ try:
         request_refresh(5.0)
 except Exception as _e:  # noqa: BLE001  (never stop the app for this)
     print("images folder:", _e, flush=True)
+
+
+# The board's "画像として書き出す": the person chooses the place and name in Windows' save dialog (opened here, on this PC),
+# then the page sends the PNG (the selected items) and it is written there. The folder chosen last is offered next time
+# (while the app runs; at first the Pictures folder).
+EXPORT_MAX = 200 * 1024 * 1024
+_export_dir = [str(Path.home() / "Pictures")]
+
+
+@app.post("/api/board/pickexport")
+def board_pick_export():
+    code = (
+        "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
+        "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+        "print(filedialog.asksaveasfilename(parent=r, title='書き出す画像の保存先を選んでください', initialdir=sys.argv[1] or None,"
+        " initialfile=sys.argv[2], defaultextension='.png', filetypes=[('PNG 画像', '*.png')]))\n"
+    )
+    start = _export_dir[0] if Path(_export_dir[0]).is_dir() else ""
+    name = "ボード_" + time.strftime("%Y%m%d-%H%M%S") + ".png"
+    try:
+        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start, name], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
+    except subprocess.TimeoutExpired:
+        out = ""
+    return {"path": os.path.normpath(out) if out else ""}
+
+
+@app.post("/api/board/export")
+async def board_export(request: Request, path: str):
+    p = Path(path.strip().strip('"'))
+    if not p.is_absolute():
+        raise HTTPException(400, "保存先が正しくありません。")
+    if p.suffix.lower() != ".png":
+        p = p.with_name(p.name + ".png")
+    if not p.parent.is_dir():
+        raise HTTPException(400, "保存先のフォルダが見つかりません。")
+    data = await request.body()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(400, "書き出す画像が正しくありません。")
+    if len(data) > EXPORT_MAX:
+        raise HTTPException(413, "書き出す画像が大きすぎます。")
+    tmp = p.with_name(p.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, p)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(500, f"保存できませんでした: {e}")
+    _export_dir[0] = str(p.parent)
+    return {"path": str(p), "name": p.name}
 
 
 @app.get("/thumb/{i}")
