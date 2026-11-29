@@ -1228,6 +1228,31 @@ async function checkVersion() {
 }
 checkVersion(); setInterval(checkVersion, 60000); addEventListener("focus", checkVersion);
 
+/* ---------- only the app's own keys ----------
+   The browser's shortcuts do nothing here: Ctrl / ⌘ + a key (print, save page, find, zoom, view source, history, downloads,
+   bookmarks, select all ...), F1-F12 (reload, full screen ...), Alt+← / → and the mouse's back / forward buttons, and
+   Ctrl + wheel (zoom). Kept: in text boxes and text cards, copy / paste / cut / select all / undo / redo (and B / I / U in a
+   card); the app's own keys are handled by its own listeners (this only cancels the browser's default action).
+   Ctrl+W / Ctrl+N / Ctrl+T / Alt+F4 are taken by the browser before the page and cannot be stopped from here. */
+(function guardKeys() {
+  const TEXT_KEYS = new Set(["a", "c", "v", "x", "z", "y", "b", "i", "u", "arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end", "backspace", "delete"]);
+  const inText = t => t && t.closest && t.closest("input:not([type=checkbox]):not([type=range]):not([type=color]):not([type=button]), textarea, select, [contenteditable=true]");
+  document.addEventListener("keydown", e => {
+    const k = (e.key || "").toLowerCase();
+    if (/^f([1-9]|1[0-2])$/.test(k)) { e.preventDefault(); return; }                     // F1-F12
+    if (e.altKey && (k === "arrowleft" || k === "arrowright" || k === "home")) { e.preventDefault(); return; }   // back / forward / home page
+    if (!(e.ctrlKey || e.metaKey)) return;
+    if (inText(e.target) && TEXT_KEYS.has(k)) return;                                     // editing text: the browser's own editing keys
+    e.preventDefault();                                                                   // everything else with Ctrl: not the browser's
+    if (k === "f" && !e.shiftKey) { if ($("#dlg").open) $("#dlg").close(); showTab("search"); $("#q").focus(); $("#q").select(); }    // Ctrl+F: the app's search box
+  }, true);
+  document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });   // page zoom (and pinch)
+  const noNav = e => { if (e.button === 3 || e.button === 4) e.preventDefault(); };         // the mouse's back / forward buttons
+  document.addEventListener("mouseup", noNav, true); document.addEventListener("mousedown", noNav, true); document.addEventListener("auxclick", noNav, true);
+  document.addEventListener("dragover", e => e.preventDefault());                           // a file dropped outside the board must not
+  document.addEventListener("drop", e => e.preventDefault());                               // open in the window (the board handles its own drops first)
+})();
+
 /* ---------- right-click ----------
    No browser menu anywhere on this page (text boxes keep it, for copy / paste). On a tag of the list on the left: our menu. */
 function notice(text, ms) {
