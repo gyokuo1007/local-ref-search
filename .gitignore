@@ -3,6 +3,8 @@ illust.db
 illust.db-*
 roots.json
 install.id
+board_state.json
+board_state.tmp
 thumbs/
 server.log
 ボード/

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from tokenizers import Tokenizer
 
@@ -289,38 +289,9 @@ def items_of(order):
     return [{"id": int(i)} for i in order]
 
 
-def install_id() -> str:
-    """This folder's own id. Copies of the app in different folders all use http://127.0.0.1:8000, so they share the browser's
-    storage; the pages keep the board's data under names that include this id, so copies do not mix. Kept in the file
-    "install.id" in this folder (made the first time): it moves with the folder, and a copied folder (same data) keeps it."""
-    f = HERE / "install.id"
-    try:
-        v = f.read_text(encoding="ascii").strip()
-        if re.fullmatch(r"[0-9a-f]{12}", v):
-            return v
-    except OSError:
-        pass
-    v = hashlib.sha256(os.urandom(16)).hexdigest()[:12]
-    try:
-        f.write_text(v, encoding="ascii")
-    except OSError:
-        pass
-    return v
-
-
-INSTALL_ID = install_id()
-
-
-def page(name: str):
-    """A page, with this folder's id written into <meta name="install">."""
-    html = (STATIC_DIR / name).read_text(encoding="utf-8")
-    html = html.replace('<meta name="install" content="">', f'<meta name="install" content="{INSTALL_ID}">', 1)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
-
-
 @app.get("/")
 def index():
-    return page("index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/icon.png")
@@ -337,7 +308,7 @@ def favicon():
 
 @app.get("/board")
 def board():
-    return page("board.html")
+    return FileResponse(STATIC_DIR / "board.html", headers={"Cache-Control": "no-cache"})
 
 
 # --------------------------------------------------------------------------- board projects (saved boards)
@@ -387,6 +358,51 @@ def _clean_items(items):
             continue
     return out
 
+
+# The board on screen is saved automatically in this folder ("board_state.json"): the pictures (paths, where / how big / how
+# turned / trimmed) and which saved file it came from ("proj"). It used to live in the browser (localStorage), which every copy
+# of the app shares (they all run at http://127.0.0.1:8000) and which is lost when the browser's data is cleared.
+BOARD_STATE = HERE / "board_state.json"
+LEGACY_ID = HERE / "install.id"      # a short-lived version kept the browser data under "board@<this id>"; read once to move it
+
+
+class BoardState(BaseModel):
+    items: list = []
+    proj: dict = {}
+
+
+def _clean_proj(p):
+    p = p if isinstance(p, dict) else {}
+    return {k: str(p.get(k) or "") for k in ("dir", "name", "path", "sig")}
+
+
+@app.get("/api/board/state")
+def board_state_get():
+    try:
+        d = json.loads(BOARD_STATE.read_text(encoding="utf-8"))
+        return {"exists": True, "items": _clean_items(d.get("items")), "proj": _clean_proj(d.get("proj"))}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError):
+        pass                                     # a broken file: start empty (the page may bring the browser's old data)
+    try:
+        legacy = LEGACY_ID.read_text(encoding="ascii").strip()
+    except OSError:
+        legacy = ""
+    return {"exists": False, "items": [], "proj": _clean_proj({}), "legacy_id": legacy if re.fullmatch(r"[0-9a-f]{12}", legacy) else ""}
+
+
+@app.post("/api/board/state")
+def board_state_put(b: BoardState):
+    data = {"app": "資料検索-board-state", "version": 1, "items": _clean_items(b.items), "proj": _clean_proj(b.proj)}
+    tmp = BOARD_STATE.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, BOARD_STATE)                 # never leaves a half-written file
+    except OSError as e:
+        raise HTTPException(500, f"ボードを保存できませんでした: {e}")
+    LEGACY_ID.unlink(missing_ok=True)                # moved: no longer needed
+    return {"ok": True}
 
 class BoardSave(BaseModel):
     dir: str = ""

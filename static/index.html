@@ -2,7 +2,6 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="install" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local Ref Search</title>
 <link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
@@ -14,23 +13,6 @@
     try { t = localStorage.getItem("theme"); } catch (e) {}
     if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.dataset.theme = t;
-  })();
-</script>
-<script>
-  /* Copies of this app in different folders all run at http://127.0.0.1:8000, so they share the browser's storage. The board's
-     data is kept under a name that includes this folder's own id (the server writes it into the meta tag), so copies do not mix. */
-  var INSTALL = (document.querySelector('meta[name="install"]') || {}).content || "";
-  function skey(k) { return INSTALL ? k + "@" + INSTALL : k; }
-  (function () {   // data saved before this change (no id): moved to the first copy that is opened, once
-    if (!INSTALL) return;
-    ["board", "board_inbox", "board_proj"].forEach(function (k) {
-      try {
-        var v = localStorage.getItem(k);
-        if (v === null) return;
-        if (localStorage.getItem(skey(k)) === null) localStorage.setItem(skey(k), v);
-        localStorage.removeItem(k);
-      } catch (e) {}
-    });
   })();
 </script>
 <style>
@@ -1001,8 +983,9 @@ $("#treset").onclick = resetView;
 $("#dopen").onclick = async () => {
   try { await post(`/api/image/${state.cur}/reveal`); } catch (e) { alert(e.message); }
 };
-/* The board is a tab: /board lives in an iframe in this window. This page only drops the image's path into an inbox in
-   localStorage; the board picks it up (right away, or when its tab is shown). */
+/* The board is a tab: /board lives in an iframe in this window. This page only puts the image's path in a list
+   (window.boardInbox); the board takes it when its tab is shown. */
+window.boardInbox = [];
 let waiting = 0;                       // pasted while the search tab was showing
 function showTab(name) {
   const board = name === "board";
@@ -1021,9 +1004,7 @@ $("#dboard").onclick = async () => {
   try {
     const d = await call("/api/image/" + state.cur);
     if (!d.path) throw new Error("old server");      // the server was not restarted after an update
-    const inbox = JSON.parse(localStorage.getItem(skey("board_inbox")) || "[]");
-    inbox.push(d.path);
-    localStorage.setItem(skey("board_inbox"), JSON.stringify(inbox));
+    window.boardInbox.push(d.path);
   } catch (e) { alert("ボードに渡せませんでした。アプリを一度終了して、起動し直してください。"); return; }
   waiting++; $("#boardbadge").textContent = "+" + waiting; $("#boardbadge").hidden = false;   // stay here: more can be pasted
   const b = $("#dboard"); b.textContent = "貼りました"; setTimeout(() => { b.textContent = "ボードに貼る"; }, 1400);

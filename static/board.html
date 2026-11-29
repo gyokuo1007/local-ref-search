@@ -2,7 +2,6 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="install" content="">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ボード - Local Ref Search</title>
 <link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
@@ -13,23 +12,6 @@
     try { t = localStorage.getItem("theme"); } catch (e) {}
     if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     document.documentElement.dataset.theme = t;
-  })();
-</script>
-<script>
-  /* Copies of this app in different folders all run at http://127.0.0.1:8000, so they share the browser's storage. The board's
-     data is kept under a name that includes this folder's own id (the server writes it into the meta tag), so copies do not mix. */
-  var INSTALL = (document.querySelector('meta[name="install"]') || {}).content || "";
-  function skey(k) { return INSTALL ? k + "@" + INSTALL : k; }
-  (function () {   // data saved before this change (no id): moved to the first copy that is opened, once
-    if (!INSTALL) return;
-    ["board", "board_inbox", "board_proj"].forEach(function (k) {
-      try {
-        var v = localStorage.getItem(k);
-        if (v === null) return;
-        if (localStorage.getItem(skey(k)) === null) localStorage.setItem(skey(k), v);
-        localStorage.removeItem(k);
-      } catch (e) {}
-    });
   })();
 </script>
 <style>
@@ -218,8 +200,34 @@ let selId = null;
 let projName = "";              // the saved board that is shown now (this visit only)
 
 /* ---------- storage ---------- */
-function save() { try { localStorage.setItem(skey("board"), JSON.stringify(items)); } catch (e) {} }
-function load() { try { const a = JSON.parse(localStorage.getItem(skey("board")) || "[]"); if (Array.isArray(a)) items = a.filter(i => i && typeof i.path === "string" && i.path); } catch (e) { items = []; } }
+/* The board is saved automatically in the app folder ("board_state.json", via /api/board/state): the pictures and which saved
+   file it came from (proj). Writes are gathered (a short wait) so a burst of changes is one write; leaving the page sends the
+   last change at once. (It used to be kept in the browser, which every copy of the app shares; that data is moved here once.) */
+let ready = false, canSave = false, saveTimer = null;     // canSave: the saved board was read (a failed read must not overwrite it)
+function writeState(now) {
+  clearTimeout(saveTimer); saveTimer = null;
+  const body = JSON.stringify({ items, proj });
+  if (now && navigator.sendBeacon) { navigator.sendBeacon("/api/board/state", new Blob([body], { type: "application/json" })); return; }
+  fetch("/api/board/state", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+}
+function save() { if (ready && canSave) { clearTimeout(saveTimer); saveTimer = setTimeout(writeState, 400); } }
+addEventListener("pagehide", () => { if (saveTimer) writeState(true); });
+const cleanItems = a => Array.isArray(a) ? a.filter(i => i && typeof i.path === "string" && i.path) : [];
+async function loadState() {
+  let d = null;
+  try { d = await (await fetch("/api/board/state", { cache: "no-store" })).json(); } catch (e) {}
+  if (!d) return;                                        // the server is not answering: start empty, and do not overwrite the file
+  canSave = true;
+  if (d.exists) { items = cleanItems(d.items); setProj(d.proj); return; }
+  // first time with this version: bring the board kept in the browser by the older versions (then remove it there)
+  const keys = (d.legacy_id ? ["@" + d.legacy_id] : []).concat([""]);
+  try {
+    for (const sfx of keys) { const a = localStorage.getItem("board" + sfx); if (a !== null) { items = cleanItems(JSON.parse(a)); break; } }
+    for (const sfx of keys) { const p = localStorage.getItem("board_proj" + sfx); if (p !== null) { setProj(JSON.parse(p)); break; } }
+  } catch (e) {}
+  writeState();
+  try { for (const k of Object.keys(localStorage)) if (/^board(_inbox|_proj)?(@[0-9a-f]{12})?$/.test(k) && (k.indexOf("@") < 0 || keys.some(s => s && k.endsWith(s)))) localStorage.removeItem(k); } catch (e) {}
+}
 
 /* ---------- drawing ---------- */
 const els = new Map();
@@ -349,14 +357,14 @@ function addImage(path) {
   probe.onload = () => { it.w = Math.min(probe.naturalWidth, 360); it.ar = probe.naturalHeight / probe.naturalWidth; paint(); save(); };
   probe.src = "/file?path=" + encodeURIComponent(path);
 }
+/* Pictures sent from the search page wait in its list (parent.boardInbox) until this tab is visible and the saved board is loaded. */
 function takeInbox() {
-  if (!view.clientWidth) return;      // hidden (another tab is showing): wait, so pictures land in the middle of the view; the resize on showing calls this again
+  if (!ready || !view.clientWidth) return;   // not loaded yet / hidden (another tab is showing): wait, so pictures land in the middle of the view
   let inbox = [];
-  try { inbox = JSON.parse(localStorage.getItem(skey("board_inbox")) || "[]"); localStorage.setItem(skey("board_inbox"), "[]"); } catch (e) {}
+  try { if (parent !== window && Array.isArray(parent.boardInbox)) inbox = parent.boardInbox.splice(0); } catch (e) {}
   inbox.filter(p => typeof p === "string" && p).forEach(addImage);
 }
 addEventListener("storage", e => {
-  if (e.key === skey("board_inbox")) takeInbox();
   if (e.key === "theme" && e.newValue) { document.documentElement.dataset.theme = e.newValue; fitSurface(); }       // the dot colour follows the theme
 });
 
@@ -560,13 +568,12 @@ $("#bclear").onclick = () => {
 /* Which saved file the board on screen came from (kept in the browser, so it survives a restart):
    dir ("" = the default folder), name, path (the file), sig (what the board looked like when it was saved / opened). */
 let proj = { dir: "", name: "", path: "", sig: "" };
-try { const p = JSON.parse(localStorage.getItem(skey("board_proj")) || "{}"); if (p && typeof p === "object") proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; } catch (e) {}
-const saveProj = () => { try { localStorage.setItem(skey("board_proj"), JSON.stringify(proj)); } catch (e) {} };
+function setProj(p) { p = p && typeof p === "object" ? p : {}; proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; }
+const saveProj = () => save();          // saved together with the pictures
 /* What a save would write: the pictures and where / how big / how turned they are (not "ar", which is only a cache). */
 const boardSig = () => JSON.stringify(items.map(i => [i.path, Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), i.fx < 0 ? -1 : 1,
                                                        Math.round((i.pr || 0) * 10), (i.c || [0, 0, 0, 0]).map(v => Math.round(v * 1000))]));
-let savedSig = "";                      // boardSig() when the board was last saved / opened
-if (proj.name && proj.sig) { projName = proj.name; savedSig = proj.sig; }
+let savedSig = "";                      // boardSig() when the board was last saved / opened (set when the saved state is loaded)
 const isDirty = () => !!projName && boardSig() !== savedSig;                           // a named board that changed since it was saved / opened
 const hasUnsaved = () => items.length > 0 && (!projName || boardSig() !== savedSig);   // changes that would be lost if the board were replaced
 function markSaved(name, dir, path) { projName = name; savedSig = boardSig(); proj = { dir, name, path, sig: savedSig }; saveProj(); }
@@ -765,7 +772,11 @@ ping(); setInterval(ping, 5000);
 addEventListener("pageshow", ping);
 addEventListener("pagehide", () => navigator.sendBeacon("/api/ping", new Blob([JSON.stringify({ id: PAGE_ID, bye: true })], { type: "application/json" })));
 
-fitSurface(); load(); paint(); takeInbox();
+fitSurface(); paint();
+loadState().then(() => {
+  if (proj.name && proj.sig) { projName = proj.name; savedSig = proj.sig; }
+  ready = true; paint(); takeInbox();
+});
 </script>
 </body>
 </html>
