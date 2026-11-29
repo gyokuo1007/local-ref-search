@@ -109,4 +109,4 @@ Developed with the help of Claude Code (Anthropic).
 このアプリのコードは、[MIT ライセンス](LICENSE)です。
 
 同梱・使用している部品のライセンスは、[licenses](licenses) フォルダにまとめてあります。
-検索用モデルの学習済みの重みには、入手元にライセンスの記載がありません。詳しくは [licenses/モデルについて.txt](licenses/モデルについて.txt) を見てください。
+検索用モデルの学習データ(重み)には、入手元に配布条件が書かれていません。詳しくは [licenses/モデルについて.txt](licenses/モデルについて.txt) を見てください。
