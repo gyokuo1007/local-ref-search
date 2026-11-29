@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ボード - 資料検索</title>
+<link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root { --danger: #c62828; --bg: #f5f5f5; --panel: #ffffff; --text: #111111; --muted: #6b6b6b; --line: #d4d4d4; --dot: #d9d9d9; --radius: 4px; color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; --danger: #ff6b6b; --bg: #141414; --panel: #1c1c1c; --text: #eeeeee; --muted: #9a9a9a; --line: #3a3a3a; --dot: #2a2a2a; }
+  * { box-sizing: border-box; border-radius: var(--radius); }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, "Segoe UI Variable Text", "Yu Gothic UI", "Meiryo", sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); padding: 6px 12px; cursor: pointer; font-weight: 500;
+           transition: border-color .12s, opacity .12s; }
+  button:hover:not(:disabled) { border-color: var(--text); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  /* confirmation dialog (same look as the search page) */
+  dialog#kdlg { border: 1px solid var(--line); padding: 0; width: min(440px, 92vw); background: var(--panel); color: var(--text); box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+  dialog#kdlg::backdrop { background: rgba(0,0,0,.6); }
+  #kdlg .cbox { padding: 22px 22px 18px; }
+  #kdlg h3 { margin: 0 0 8px; font-size: 16px; color: var(--danger); }
+  #kdlg p { margin: 0 0 14px; }
+  #kdlg .csec { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); background: var(--bg); }
+  #kdlg .csec h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+  #kdlg .csec ul { margin: 0; padding-left: 1.3em; }
+  #kdlg .cbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  #kdlg button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  /* unsaved-changes question */
+  dialog#udlg { border: 1px solid var(--line); padding: 0; width: min(460px, 94vw); background: var(--panel); color: var(--text); box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+  dialog#udlg::backdrop { background: rgba(0,0,0,.6); }
+  #udlg .cbox { padding: 22px 22px 18px; }
+  #udlg h3 { margin: 0 0 10px; font-size: 16px; }
+  #udlg p { margin: 0 0 6px; }
+  #udlg .cbtns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+  #udlg button.go { background: var(--text); color: var(--panel); border-color: var(--text); }
+  #udlg button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  /* save / open / close dialog */
+  dialog#pdlg { border: 1px solid var(--line); padding: 0; width: min(520px, 94vw); background: var(--panel); color: var(--text); box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+  dialog#pdlg::backdrop { background: rgba(0,0,0,.6); }
+  #pdlg .cbox { padding: 22px 22px 18px; }
+  #pdlg h3 { margin: 0 0 12px; font-size: 16px; }
+  #pdlg .prow { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+  #pdlg .plabel { flex: none; width: 2.6em; color: var(--muted); font-size: 12px; }
+  #pdlg input[type=text] { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); padding: 6px 8px; }
+  #pdlg input[type=text]:focus { outline: 2px solid var(--text); outline-offset: -1px; }
+  #pdlg #pdir { font-size: 12px; font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; }
+  #pdlg #plist { list-style: none; margin: 0 0 10px; padding: 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--line); background: var(--bg); }
+  #pdlg #plist li { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  #pdlg #plist li:last-child { border-bottom: 0; }
+  #pdlg #plist li:hover { background: var(--panel); }
+  #pdlg #plist li.on { background: var(--text); color: var(--panel); }
+  #pdlg #plist li .nm { flex: 1; min-width: 0; font-weight: 600; word-break: break-all; }
+  #pdlg #plist li .meta { flex: none; font-size: 12px; opacity: .75; }
+  #pdlg #plist li.none { cursor: default; color: var(--muted); justify-content: center; }
+  #pdlg #plist li.none:hover { background: none; }
+  #pdlg p { margin: 0 0 6px; font-size: 13px; min-height: 1.5em; }
+  #pdlg p.warn { color: var(--danger); }
+  #pdlg .cbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  #pdlg button.go { background: var(--text); color: var(--panel); border-color: var(--text); }
+  #pdlg button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+  #projname { color: var(--text); font-size: 13px; max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* "ファイル" menu at the right end of the bar */
+  #filemenu { position: relative; }
+  #filelist { position: absolute; right: 0; top: calc(100% + 4px); z-index: 300000; min-width: 11em; display: flex; flex-direction: column;
+              background: var(--panel); border: 1px solid var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.3); padding: 4px 0; }
+  #filelist button { border: 0; border-radius: 0; background: none; text-align: left; padding: 8px 16px; white-space: nowrap; }
+  #filelist button:hover:not(:disabled) { background: var(--text); color: var(--panel); }
+  #bar { position: relative; z-index: 5; flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #bar .sp { flex: 1; }
+  #bar button.ic { padding: 6px 9px; display: inline-flex; align-items: center; }
+  #bar button.ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #angle { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+  #angle input { width: 5.2em; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); padding: 5px 6px; text-align: right; }
+  #angle input:disabled { opacity: .4; }
+  #angle input:focus { outline: 2px solid var(--text); outline-offset: -1px; }
+  #bar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  #bar .info { color: var(--muted); font-size: 13px; }
+  #stage { flex: 1; min-height: 0; position: relative; }
+  #dots { position: absolute; left: 0; top: 0; pointer-events: none; }       /* the dot pattern: one small canvas, redrawn on scroll / zoom */
+  #view { position: absolute; inset: 0; overflow: auto; scrollbar-width: thin; }
+  #sizer { position: relative; width: 4000px; height: 3000px; cursor: grab; }      /* its size follows the zoom, so the scroll range does too; empty board = this box (dragging it pans) */
+  /* #surf has no size on purpose: it only carries the zoom (scale) for the pictures. A 4000x3000 (at 10% zoom, 10000x7500) box
+     made the browser keep a huge layer, which left stripes behind when zooming out on some PCs. */
+  #surf { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+  .it { position: absolute; left: 0; top: 0; user-select: none; touch-action: none; cursor: move; }
+  .it .clip { position: absolute; inset: 0; overflow: hidden; border-radius: 0; }        /* shows the kept part of the picture */
+  .it img { position: absolute; display: block; max-width: none; height: auto; pointer-events: none; border-radius: 0; -webkit-user-drag: none; }
+  .it.cropping .sel, .it.cropping .stem, .it.cropping .h { display: none !important; }
+  .it.cropping .clip { overflow: visible; }          /* while trimming, a turned picture is shown whole (the dim shows what is cut) */
+  .cropui { position: absolute; border: 1px solid #fff; outline: 1px solid #000; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); pointer-events: none; border-radius: 0; }
+  /* angle slider under the trimming frame: a straight line and a circle (screen-sized: scaled against the board zoom) */
+  #aslider { position: absolute; left: 0; top: 0; width: 240px; height: 28px; z-index: 100000; transform-origin: 0 0; touch-action: none; cursor: ew-resize; user-select: none; }
+  #aslider .track { position: absolute; left: 0; right: 0; top: 13px; border-top: 1px solid #fff; }
+  #aslider .knob { position: absolute; top: 4px; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid #fff; border-radius: 50%; background: rgba(0,0,0,.35); }
+  #aslider .val { position: absolute; left: 100%; top: 4px; margin-left: 10px; color: #fff; font-size: 12px; line-height: 18px; white-space: nowrap; text-shadow: 0 0 3px #000; }
+  .cropui .ch { position: absolute; width: 14px; height: 14px; background: #fff; border: 1px solid #000; pointer-events: auto; border-radius: 0; touch-action: none; }
+  .ch[data-ch="tl"] { left: -8px; top: -8px; cursor: nwse-resize; }  .ch[data-ch="br"] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+  .ch[data-ch="tr"] { right: -8px; top: -8px; cursor: nesw-resize; }  .ch[data-ch="bl"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+  .ch[data-ch="t"] { left: calc(50% - 7px); top: -8px; cursor: ns-resize; }  .ch[data-ch="b"] { left: calc(50% - 7px); bottom: -8px; cursor: ns-resize; }
+  .ch[data-ch="l"] { top: calc(50% - 7px); left: -8px; cursor: ew-resize; }  .ch[data-ch="r"] { top: calc(50% - 7px); right: -8px; cursor: ew-resize; }
+  #cropbar { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 200000; max-width: calc(100vw - 24px);
+             display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--text); color: var(--panel);
+             font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }       /* floats over the board, so the board does not jump */
+  #cropbar button { padding: 4px 12px; }
+  .it.broken { min-height: 80px; border: 1px dashed var(--muted); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  .it .sel { position: absolute; inset: -1px; border: 1px solid var(--text); pointer-events: none; display: none; border-radius: 0; }
+  .it.on .sel { display: block; }
+  .it .h { position: absolute; width: 14px; height: 14px; background: var(--panel); border: 1px solid var(--text); display: none; border-radius: 0; touch-action: none; }
+  .it.on .h { display: block; }
+  .it .h.rs { right: -8px; bottom: -8px; cursor: nwse-resize; }
+  .it .h.rt { left: calc(50% - 7px); top: -32px; cursor: grab; border-radius: 50%; }
+  .it .stem { position: absolute; left: 50%; top: -26px; height: 26px; border-left: 1px solid var(--text); display: none; pointer-events: none; }
+  .it.on .stem { display: block; }
+  #empty { position: absolute; left: 0; right: 0; top: 30%; text-align: center; color: var(--muted); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label id="angle" title="選んだ画像の、いまの角度（度）。数値を入れて Enter で、その角度にします（-30 のように、マイナスも使えます。0 で元の向き）"><span>角度</span><input id="bang" type="number" step="any" disabled><span>°</span></label>
+  <button id="bflip" class="ic" disabled title="左右反転" aria-label="左右反転"><svg viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2.5 2.5"/><path d="M9 7 3 17h6z"/><path d="M15 7l6 10h-6z"/></svg></button>
+  <button id="bsm" class="ic" disabled title="小さく" aria-label="小さく"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></button>
+  <button id="blg" class="ic" disabled title="大きく" aria-label="大きく"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></button>
+  <span class="sep"></span>
+  <button id="bfront" disabled title="最前面へ">最前面へ</button>
+  <button id="bback" disabled title="最背面へ">最背面へ</button>
+  <button id="bcrop" disabled title="残す範囲を選んで、画像を切り抜く（元の画像ファイルは変わりません）">トリミング</button>
+  <button id="bdup" disabled title="選んだ画像を、複製する（トリミング・向き・大きさも、そのまま）">複製</button>
+  <span class="sep"></span>
+  <button id="bdel" disabled title="ボードから外す（Delete）">外す</button>
+  <span class="sp"></span>
+  <span class="info" id="projname"></span>
+  <span class="info" id="info"></span>
+  <button id="bz100" title="ボードの拡大率を100%に戻す（ホイールで、ボード全体を拡大・縮小）">100%</button>
+  <button id="bclear" title="貼ってある画像を、すべて外します">全部外す</button>
+  <span class="sep"></span>
+  <span id="filemenu">
+    <button id="bfile" aria-haspopup="menu" aria-expanded="false" title="ボードを、ファイルとして開く・閉じる・保存する">ファイル ▾</button>
+    <div id="filelist" role="menu" hidden>
+      <button id="bopen" role="menuitem" title="保存したボードを開きます">開く</button>
+      <button id="bclose" role="menuitem" title="いまのボードを閉じて、空のボードにします">閉じる</button>
+      <button id="bsave" role="menuitem" title="開いた（保存した）ボードに、いまの内容を上書きして保存します">上書き保存</button>
+      <button id="bsaveas" role="menuitem" title="いまのボードを、名前を付けて、ファイルに保存します">名前を付けて保存</button>
+    </div>
+  </span>
+</div>
+<dialog id="udlg">
+  <div class="cbox">
+    <h3>保存していない変更があります</h3>
+    <p id="umsg"></p>
+    <div class="cbtns"><button id="ucancel">キャンセル</button><button id="udiscard" class="danger"></button><button id="usave" class="go">上書き保存して続ける</button></div>
+  </div>
+</dialog>
+<dialog id="pdlg">
+  <div class="cbox">
+    <h3 id="ptitle"></h3>
+    <div id="pnamerow" class="prow"><span class="plabel">名前</span><input id="pname" type="text" maxlength="100" autocomplete="off" placeholder="ボードの名前"></div>
+    <div id="pdirrow" class="prow"><span class="plabel">場所</span><input id="pdir" type="text" spellcheck="false" autocomplete="off" placeholder="フォルダのフルパス（例: D:\ボード）" title="フォルダのフルパスを入力して Enter（.board.json のフルパスでも指定できます）"><button id="pchg" title="保存場所のフォルダを選びます">参照…</button></div>
+    <ul id="plist"></ul>
+    <p id="pmsg"></p>
+    <div class="cbtns"><button id="pcancel">キャンセル</button><button id="pok"></button></div>
+  </div>
+</dialog>
+<dialog id="kdlg">
+  <div class="cbox">
+    <h3>貼ってある画像を、すべて外す</h3>
+    <p><b id="kcount"></b>枚の画像を、ボードから外します。</p>
+    <div class="csec"><h4>消えないもの</h4><ul><li>元の画像ファイル（このPCのフォルダには、何も起きません）</li><li>検索画面のタグや登録</li></ul></div>
+    <div class="csec"><h4>注意</h4><ul><li>ボード上の位置・大きさ・回転・トリミングは、元に戻せません</li></ul></div>
+    <div class="cbtns"><button id="kcancel">キャンセル</button><button id="kok" class="danger">すべて外す</button></div>
+  </div>
+</dialog>
+<div id="cropbar" hidden>
+  <span>トリミング: 四隅と辺のつまみをドラッグして、残す範囲を決めます（Enter で完了、Esc でやめる）</span>
+  <button id="cdone">完了</button><button id="creset">全体に戻す</button><button id="ccancel">やめる</button>
+</div>
+<div id="stage"><canvas id="dots"></canvas>
+<div id="view"><div id="sizer"><div id="surf"></div></div><div id="empty">検索画面の画像を開いて「ボードに貼る」を押すと、ここに貼られます</div></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const surf = $("#surf"), view = $("#view"), sizer = $("#sizer");
+let zoom = 1;                   // the whole board; the wheel changes it
+let items = [];                 // back to front. {id, path, x, y, w, r, fx, ar, c}
+                                // x,y = centre of the visible part; w = width of the WHOLE picture; r = degrees; fx = 1 / -1
+                                // ar = height / width of the picture; c = [left, top, right, bottom] cut off, as fractions (image's own sides)
+let crop = null;                // while trimming: {it, dl, dt, dr, db (cut, on screen sides), W, H, cx, cy (centre of the whole picture)}
+let selId = null;
+let projName = "";              // the saved board that is shown now (this visit only)
+
+/* ---------- storage ---------- */
+function save() { try { localStorage.setItem("board", JSON.stringify(items)); } catch (e) {} }
+function load() { try { const a = JSON.parse(localStorage.getItem("board") || "[]"); if (Array.isArray(a)) items = a.filter(i => i && typeof i.path === "string" && i.path); } catch (e) { items = []; } }
+
+/* ---------- drawing ---------- */
+const els = new Map();
+function el(it) {
+  let e = els.get(it.id);
+  if (e) return e;
+  e = document.createElement("div"); e.className = "it"; e.dataset.id = it.id;
+  const img = document.createElement("img"); img.draggable = false; img.alt = "";
+  img.onerror = () => { e.classList.add("broken"); e.textContent = "読み込めません（移動・削除された画像）"; };
+  img.src = "/file?path=" + encodeURIComponent(it.path);
+  img.onload = () => { if (!it.ar) { it.ar = img.naturalHeight / img.naturalWidth; paint(); save(); } };
+  e.innerHTML = '<div class="clip"></div><div class="sel"></div><div class="stem"></div><div class="h rs" data-h="rs"></div><div class="h rt" data-h="rt"></div>';
+  e.querySelector(".clip").appendChild(img);
+  surf.appendChild(e); els.set(it.id, e);
+  return e;
+}
+const HANDLES = ["tl", "t", "tr", "r", "br", "b", "bl", "l"];
+function paint() {
+  items.forEach((it, z) => {
+    const e = el(it), cr = !!crop && crop.it === it, c = it.c || [0, 0, 0, 0];
+    // the box is the visible part (or, while trimming, the whole picture); the picture is placed inside it
+    const bw = cr ? crop.W : it.w * (1 - c[0] - c[2]);
+    const bh = cr ? crop.H : it.ar ? it.w * it.ar * (1 - c[1] - c[3]) : null;
+    // moved with transform (not left/top): no layout, and the browser repaints only what changed
+    e.style.width = bw + "px"; e.style.height = bh == null ? "" : bh + "px";
+    e.style.zIndex = cr ? 99999 : z + 1;
+    e.style.transform = `translate(${cr ? crop.cx : it.x}px,${cr ? crop.cy : it.y}px) translate(-50%,-50%) rotate(${it.r}deg)`;
+    const img = e.querySelector("img"), clip = e.querySelector(".clip");
+    if (img) {
+      img.style.width = it.w + "px"; img.style.left = (cr ? 0 : -c[0] * it.w) + "px"; img.style.top = (cr || !it.ar ? 0 : -c[1] * it.w * it.ar) + "px";
+      const pr = cr ? crop.pr : (it.pr || 0);          // the picture's own turn inside its box (straightening); the box (frame) does not turn with it
+      img.style.transform = pr ? `rotate(${pr}deg)` : "";
+    }
+    if (clip) clip.style.transform = it.fx < 0 ? "scaleX(-1)" : "";
+    e.classList.toggle("on", it.id === selId);
+    e.classList.toggle("cropping", cr);
+    let ui = e.querySelector(".cropui");
+    if (cr) {
+      if (!ui) {
+        ui = document.createElement("div"); ui.className = "cropui";
+        ui.innerHTML = HANDLES.map(h => `<div class="ch" data-ch="${h}"></div>`).join("");
+        e.appendChild(ui);
+      }
+      ui.style.left = crop.dl * crop.W + "px"; ui.style.top = crop.dt * crop.H + "px";
+      ui.style.width = (1 - crop.dl - crop.dr) * crop.W + "px"; ui.style.height = (1 - crop.dt - crop.db) * crop.H + "px";
+    } else if (ui) ui.remove();
+  });
+  for (const [id, e] of els) if (!items.some(i => i.id === id)) { e.remove(); els.delete(id); }
+  const has = items.some(i => i.id === selId);
+  ["#bflip", "#bsm", "#blg", "#bfront", "#bback", "#bdel"].forEach(s => $(s).disabled = !has || !!crop);
+  $("#bang").disabled = !has;                         // the angle can be changed while trimming too
+  showAngle();
+  $("#bcrop").disabled = !has || !!crop || !(cur() && cur().ar);
+  $("#bdup").disabled = !has || !!crop;
+  $("#bclear").disabled = !!crop;
+  $("#bsaveas").disabled = !!crop || !items.length;
+  $("#bsave").disabled = !!crop || !items.length || !(projName && proj.path);
+  refreshProj();
+  $("#bopen").disabled = !!crop;
+  $("#bclose").disabled = !!crop || !(items.length || projName);
+  $("#cropbar").hidden = !crop;
+  paintSlider();
+  $("#empty").hidden = items.length > 0;
+  $("#info").textContent = items.length ? `${items.length}枚` : "";
+}
+/* angle slider (only while trimming): a line with a circle, below the frame. The circle sits in the middle at the angle the picture had
+   when trimming started; the line covers 45 degrees to each side of it. Dragging turns the picture (the frame stays). */
+const SLIDE_HALF = 120, SLIDE_RANGE = 180;              // half the line's length on screen (px), and the angle that half stands for
+let slider = null;
+function paintSlider() {
+  if (!crop) { if (slider) slider.hidden = true; return; }
+  if (!slider) {
+    slider = document.createElement("div"); slider.id = "aslider"; slider.title = "ドラッグで、写真を回します（Shiftを押しながらで、細かく）";
+    slider.innerHTML = '<div class="track"></div><div class="knob"></div><span class="val"></span>';
+    surf.appendChild(slider);
+  }
+  slider.hidden = false;
+  const it = crop.it, a = it.r * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+  const xl = (crop.dl - 0.5) * crop.W, xr = (0.5 - crop.dr) * crop.W, yt = (crop.dt - 0.5) * crop.H, yb = (0.5 - crop.db) * crop.H;
+  let sx = 0, maxY = -Infinity;                         // the frame's corners on the board (the frame turns with the box): the lowest point, and the middle
+  for (const [x, y] of [[xl, yt], [xr, yt], [xr, yb], [xl, yb]]) { sx += crop.cx + x * cs - y * sn; maxY = Math.max(maxY, crop.cy + x * sn + y * cs); }
+  sx /= 4;
+  slider.style.transform = `translate(${sx - SLIDE_HALF / zoom}px,${maxY + 22 / zoom}px) scale(${1 / zoom})`;
+  const total = totalAngle(it);
+  let d = (((total - crop.a0) % 360) + 360) % 360; if (d > 180) d -= 360;        // -180 < d <= 180: at exactly +180 the circle is at the right end
+  const frac = Math.max(-1, Math.min(1, d / SLIDE_RANGE));
+  slider.querySelector(".knob").style.left = SLIDE_HALF + frac * SLIDE_HALF - 9 + "px";
+  slider.querySelector(".val").textContent = angleText(total) + "°";
+}
+const SLIDE_FINE = 10;                                  // with Shift: half the line stands for only this many degrees (fine adjustment)
+function setTotalAngle(total) {                         // the picture's apparent angle (the frame stays)
+  const it = crop.it;
+  crop.pr = norm360(mirrorSign(it) * (Math.round(total * 10) / 10 - it.r));
+  paint();
+}
+/* A click puts the circle where it was clicked (with Shift: nothing jumps). After that the drag is relative: the angle follows the
+   pointer's distance from where the drag began (or where Shift was last pressed / released): SLIDE_RANGE degrees per half line,
+   or only SLIDE_FINE degrees with Shift. Re-basing when Shift goes down or up keeps the picture from jumping. */
+function slideStart(e) {
+  const rc = slider.getBoundingClientRect(), it = crop.it;
+  if (!e.shiftKey) {                                    // jump to the clicked place on the line
+    const frac = Math.max(-1, Math.min(1, (e.clientX - rc.left - SLIDE_HALF) / SLIDE_HALF));
+    setTotalAngle(crop.a0 + frac * SLIDE_RANGE);
+  }
+  drag = { mode: "slide", fine: e.shiftKey, x0: e.clientX, t0: totalAngle(it) };
+}
+function slideMove(e) {
+  const it = crop.it;
+  if (e.shiftKey !== drag.fine) { drag.fine = e.shiftKey; drag.x0 = e.clientX; drag.t0 = totalAngle(it); }       // re-base
+  let total = drag.t0 + (e.clientX - drag.x0) / SLIDE_HALF * (drag.fine ? SLIDE_FINE : SLIDE_RANGE);
+  total = Math.max(crop.a0 - SLIDE_RANGE, Math.min(crop.a0 + SLIDE_RANGE, total));                              // the circle stays on the line
+  setTotalAngle(total);
+}
+const cur = () => items.find(i => i.id === selId);
+function change(fn) { const it = cur(); if (!it) return; fn(it); paint(); save(); }
+
+/* ---------- adding ---------- */
+let added = 0;
+function addImage(path) {
+  const id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+  const cx = (view.scrollLeft + view.clientWidth / 2) / zoom + (added % 8) * 26 - 100;
+  const cy = (view.scrollTop + view.clientHeight / 2) / zoom + (added % 8) * 26 - 100;
+  added++;
+  const it = { id, path, x: Math.round(cx), y: Math.round(cy), w: 320, r: 0, fx: 1 };
+  items.push(it); selId = id; paint(); save();
+  const probe = new Image();          // start at the picture's own size, but not bigger than 360px
+  probe.onload = () => { it.w = Math.min(probe.naturalWidth, 360); it.ar = probe.naturalHeight / probe.naturalWidth; paint(); save(); };
+  probe.src = "/file?path=" + encodeURIComponent(path);
+}
+function takeInbox() {
+  if (!view.clientWidth) return;      // hidden (another tab is showing): wait, so pictures land in the middle of the view; the resize on showing calls this again
+  let inbox = [];
+  try { inbox = JSON.parse(localStorage.getItem("board_inbox") || "[]"); localStorage.setItem("board_inbox", "[]"); } catch (e) {}
+  inbox.filter(p => typeof p === "string" && p).forEach(addImage);
+}
+addEventListener("storage", e => {
+  if (e.key === "board_inbox") takeInbox();
+  if (e.key === "theme" && e.newValue) { document.documentElement.dataset.theme = e.newValue; fitSurface(); }       // the dot colour follows the theme
+});
+
+/* ---------- mouse ---------- */
+let drag = null;
+sizer.addEventListener("pointerdown", e => {
+  if (crop && e.target.closest("#aslider")) {          // the angle slider
+    sizer.setPointerCapture(e.pointerId); e.preventDefault(); slideStart(e); return;
+  }
+  const box = e.target.closest(".it");
+  if (crop) {            // trimming: only the crop handles (and panning the empty board) work
+    const ch = e.target.dataset && e.target.dataset.ch;
+    if (ch) {
+      drag = { mode: "crop", ch, sx: e.clientX, sy: e.clientY, dl0: crop.dl, dt0: crop.dt, dr0: crop.dr, db0: crop.db };
+      sizer.setPointerCapture(e.pointerId); e.preventDefault();
+    }
+    if (ch || box) return;
+  }
+  if (!box) {            // empty board: deselect, and dragging pans the board
+    if (!crop) { selId = null; paint(); }
+    drag = { mode: "pan", sx: e.clientX, sy: e.clientY, sl: view.scrollLeft, st: view.scrollTop };
+    sizer.setPointerCapture(e.pointerId); sizer.style.cursor = "grabbing";
+    e.preventDefault(); return;
+  }
+  const it = items.find(i => i.id === box.dataset.id); if (!it) return;
+  selId = it.id; paint();
+  const rc = box.getBoundingClientRect(), cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
+  const h = e.target.dataset && e.target.dataset.h;
+  drag = { it, mode: h || "mv", sx: e.clientX, sy: e.clientY, x0: it.x, y0: it.y, w0: it.w, cx, cy, d0: Math.hypot(e.clientX - cx, e.clientY - cy) || 1 };
+  sizer.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+sizer.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (drag.mode === "slide") { if (crop) slideMove(e); return; }
+  if (drag.mode === "pan") { view.scrollLeft = drag.sl - (e.clientX - drag.sx); view.scrollTop = drag.st - (e.clientY - drag.sy); return; }
+  if (drag.mode === "crop") {
+    const a = -crop.it.r * Math.PI / 180, dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
+    const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);      // the drag, in the picture's own (turned) directions
+    const ch = drag.ch, min = 0.05, cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (ch.includes("l")) crop.dl = cl(drag.dl0 + lx / crop.W, 0, 1 - crop.dr - min);
+    if (ch.includes("r")) crop.dr = cl(drag.dr0 - lx / crop.W, 0, 1 - crop.dl - min);
+    if (ch.includes("t")) crop.dt = cl(drag.dt0 + ly / crop.H, 0, 1 - crop.db - min);
+    if (ch.includes("b")) crop.db = cl(drag.db0 - ly / crop.H, 0, 1 - crop.dt - min);
+    paint(); return;
+  }
+  const it = drag.it;
+  if (drag.mode === "mv") { it.x = Math.round(drag.x0 + (e.clientX - drag.sx) / zoom); it.y = Math.round(drag.y0 + (e.clientY - drag.sy) / zoom); }
+  else if (drag.mode === "rs") { it.w = Math.max(30, Math.min(8000, Math.round(drag.w0 * Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) / drag.d0))); }
+  else if (drag.mode === "rt") {
+    let a = Math.atan2(e.clientY - drag.cy, e.clientX - drag.cx) * 180 / Math.PI + 90;
+    if (e.shiftKey) a = Math.round(a / 15) * 15;
+    it.r = Math.round(((a % 360) + 360) % 360 * 10) / 10;
+  }
+  paint();
+});
+const endDrag = () => { if (drag) { if (drag.mode !== "pan" && drag.mode !== "slide" && drag.mode !== "crop") save(); drag = null; sizer.style.cursor = ""; } };
+sizer.addEventListener("pointerup", endDrag);
+sizer.addEventListener("pointercancel", endDrag);
+/* the wheel zooms the whole board around the pointer (a picture's own size: corner handle or the buttons) */
+function setZoom(z, mx, my) {
+  z = Math.max(0.1, Math.min(4, z));
+  const px = (view.scrollLeft + mx) / zoom, py = (view.scrollTop + my) / zoom;     // the board point under the pointer
+  zoom = z;
+  surf.style.transform = `scale(${z})`;
+  fitSurface();
+  view.scrollLeft = px * z - mx; view.scrollTop = py * z - my;
+  $("#bz100").textContent = Math.round(z * 100) + "%";
+  // Some PCs keep stripes of the picture at the old zoom after the scale changes. When the zoom has settled, throw the drawn
+  // result away once so the browser repaints everything at the new scale (hiding and showing in one go: nothing flickers).
+  clearTimeout(repaintTimer);
+  repaintTimer = setTimeout(() => { surf.style.display = "none"; void surf.offsetHeight; surf.style.display = ""; drawDots(); }, 150);
+}
+let repaintTimer = null;
+/* The board is at least 4000x3000 and always at least as big as the window, so zoomed out it still fills the window.
+   The dots keep a steady spacing and size on screen (at least 24px apart, 1px wide) however far you zoom out. */
+function fitSurface() {
+  const W = Math.max(4000, Math.ceil(view.clientWidth / zoom)), H = Math.max(3000, Math.ceil(view.clientHeight / zoom));
+  sizer.style.width = W * zoom + "px"; sizer.style.height = H * zoom + "px";
+  drawDots();
+}
+/* The dots are drawn on a canvas that is only as big as the window (a pattern painted over the whole 4000x3000 board, as a
+   gradient or as a tiled picture, left stripes behind on some PCs). Redrawn on scroll, zoom, resize and theme change. */
+const dotsCv = $("#dots");
+let dotsQueued = false;
+function drawDots() {
+  const w = view.clientWidth, h = view.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!w || !h) return;
+  if (dotsCv.width !== Math.round(w * dpr) || dotsCv.height !== Math.round(h * dpr)) {
+    dotsCv.width = Math.round(w * dpr); dotsCv.height = Math.round(h * dpr);
+    dotsCv.style.width = w + "px"; dotsCv.style.height = h + "px";
+  }
+  const ctx = dotsCv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--dot").trim() || "#d9d9d9";
+  const step = 32 * Math.max(1, Math.ceil(24 / (32 * zoom))), s = step * zoom, rad = Math.max(1, zoom);   // spacing >= 24px on screen, 1px wide
+  const x0 = (((step / 2) * zoom - view.scrollLeft) % s + s) % s, y0 = (((step / 2) * zoom - view.scrollTop) % s + s) % s;
+  ctx.beginPath();
+  for (let x = x0; x < w; x += s) for (let y = y0; y < h; y += s) { ctx.moveTo(x + rad, y); ctx.arc(x, y, rad, 0, Math.PI * 2); }
+  ctx.fill();
+}
+view.addEventListener("scroll", () => { if (dotsQueued) return; dotsQueued = true; requestAnimationFrame(() => { dotsQueued = false; drawDots(); }); }, { passive: true });
+addEventListener("resize", () => { fitSurface(); takeInbox(); });
+/* The window's resize does not fire when the board tab is shown again if the frame kept its size while hidden, so pictures
+   pasted meanwhile waited until a restart. The search page now calls takeInbox() when it shows this tab; focus is a fallback. */
+addEventListener("focus", () => takeInbox());
+view.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = view.getBoundingClientRect();
+  setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+$("#bz100").onclick = () => setZoom(1, view.clientWidth / 2, view.clientHeight / 2);
+
+/* ---------- trimming ---------- */
+/* While trimming, the whole picture is shown with a frame over the part to keep. The cut is stored on the picture
+   (it.c) and the original file is never changed; "全体に戻す" brings the whole picture back. */
+function startCrop() {
+  const it = cur(); if (!it || !it.ar || crop) return;
+  const c = it.c || [0, 0, 0, 0], swap = it.fx < 0;
+  const W = it.w, H = it.w * it.ar;
+  const dl = swap ? c[2] : c[0], dr = swap ? c[0] : c[2], dt = c[1], db = c[3];     // on-screen sides (a flipped picture is mirrored)
+  const ox = (dl - dr) / 2 * W, oy = (dt - db) / 2 * H, a = it.r * Math.PI / 180;     // visible centre, from the whole picture's centre
+  crop = { it, pr: it.pr || 0, a0: it.r + (it.fx < 0 ? -1 : 1) * (it.pr || 0), dl, dt, dr, db, W, H, cx: it.x - (ox * Math.cos(a) - oy * Math.sin(a)), cy: it.y - (ox * Math.sin(a) + oy * Math.cos(a)) };
+  paint();
+}
+function endCrop(apply) {
+  if (!crop) return;
+  const { it, dl, dt, dr, db, W, H, cx, cy } = crop;
+  if (apply) {
+    const a = it.r * Math.PI / 180, ox = (dl - dr) / 2 * W, oy = (dt - db) / 2 * H;
+    it.c = it.fx < 0 ? [dr, dt, dl, db] : [dl, dt, dr, db];
+    if (it.c.every(v => v < 0.001)) delete it.c;
+    it.x = Math.round(cx + ox * Math.cos(a) - oy * Math.sin(a)); it.y = Math.round(cy + ox * Math.sin(a) + oy * Math.cos(a));
+    if (crop.pr) it.pr = crop.pr; else delete it.pr;                                // the picture's turn chosen while trimming ("やめる" drops it)
+  }
+  crop = null; paint(); if (apply) save();
+}
+$("#bcrop").onclick = startCrop;
+$("#bdup").onclick = () => {                 // a copy just above the original, a little to the lower right, and selected
+  const it = cur(); if (!it || crop) return;
+  const copy = JSON.parse(JSON.stringify(it));
+  copy.id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+  copy.x += 30; copy.y += 30;
+  items.splice(items.indexOf(it) + 1, 0, copy);
+  selId = copy.id; paint(); save();
+};
+$("#cdone").onclick = () => endCrop(true);
+$("#ccancel").onclick = () => endCrop(false);
+$("#creset").onclick = () => { if (crop) { crop.dl = crop.dt = crop.dr = crop.db = 0; paint(); } };
+
+/* ---------- buttons and keys ---------- */
+$("#bflip").onclick = () => change(it => { it.fx = -it.fx; });
+/* angle box: shows the selected picture's angle (-180 to 180, clockwise is plus) and sets it when a number is entered */
+const angleText = r => { const v = ((r % 360) + 540) % 360 - 180; const n = Math.round(v * 10) / 10; return String(n === -180 ? 180 : n); };
+let angleTyping = false;                                  // true while a number is being typed (do not overwrite it)
+/* A picture has two turns: r turns the whole box (frame and picture together; the handle on top), pr turns only the picture inside
+   its box (set while trimming, so the frame stays put). The angle shown is the picture's total as it looks (a mirrored picture turns
+   the other way inside its box, hence the sign). While trimming, the number sets pr (in the trimming session) and the frame stays. */
+const mirrorSign = it => (it.fx < 0 ? -1 : 1);
+const norm360 = v => Math.round((((v % 360) + 360) % 360) * 10) / 10;
+function totalAngle(it) { return it.r + mirrorSign(it) * (crop && crop.it === it ? crop.pr : (it.pr || 0)); }
+function showAngle() {
+  const inp = $("#bang"), it = cur();
+  if (angleTyping) return;
+  inp.value = it ? angleText(totalAngle(it)) : "";
+}
+function applyAngle() {
+  const inp = $("#bang"), v = parseFloat(inp.value), it = cur();
+  angleTyping = false;
+  if (!isFinite(v) || !it) { showAngle(); return; }
+  if (crop && crop.it === it) { crop.pr = norm360(mirrorSign(it) * (v - it.r)); paint(); }      // the picture turns, the frame does not
+  else change(it => { it.r = norm360(v - mirrorSign(it) * (it.pr || 0)); });
+  inp.value = angleText(totalAngle(cur()));
+}
+$("#bang").addEventListener("input", () => { angleTyping = true; });
+$("#bang").addEventListener("change", applyAngle);
+$("#bang").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); applyAngle(); $("#bang").select(); }
+  else if (e.key === "Escape") { angleTyping = false; $("#bang").blur(); showAngle(); }
+});
+$("#bang").addEventListener("blur", () => { angleTyping = false; showAngle(); });
+$("#bsm").onclick = () => change(it => { it.w = Math.max(30, Math.round(it.w / 1.15)); });
+$("#blg").onclick = () => change(it => { it.w = Math.min(8000, Math.round(it.w * 1.15)); });
+$("#bfront").onclick = () => { const it = cur(); if (!it) return; items = items.filter(i => i !== it).concat(it); paint(); save(); };
+$("#bback").onclick = () => { const it = cur(); if (!it) return; items = [it].concat(items.filter(i => i !== it)); paint(); save(); };
+function removeSel() { if (!cur()) return; items = items.filter(i => i.id !== selId); selId = null; paint(); save(); }
+$("#bdel").onclick = removeSel;
+$("#bclear").onclick = () => {
+  if (!items.length) return;
+  const dlg = $("#kdlg");
+  $("#kcount").textContent = items.length;
+  $("#kok").onclick = () => { dlg.close(); items = []; selId = null; paint(); save(); };
+  $("#kcancel").onclick = () => dlg.close();
+  dlg.showModal(); $("#kcancel").focus();   // focus on Cancel: Enter by reflex does nothing
+};
+
+/* ---------- saved boards: save as / open / close ----------
+   A saved board is a small file "<name>.board.json" (pictures' paths + where / how big / how turned; not the pictures).
+   Default place: the "ボード" folder in the app folder. The place can be changed with the folder picker. */
+/* Which saved file the board on screen came from (kept in the browser, so it survives a restart):
+   dir ("" = the default folder), name, path (the file), sig (what the board looked like when it was saved / opened). */
+let proj = { dir: "", name: "", path: "", sig: "" };
+try { const p = JSON.parse(localStorage.getItem("board_proj") || "{}"); if (p && typeof p === "object") proj = { dir: String(p.dir || ""), name: String(p.name || ""), path: String(p.path || ""), sig: String(p.sig || "") }; } catch (e) {}
+const saveProj = () => { try { localStorage.setItem("board_proj", JSON.stringify(proj)); } catch (e) {} };
+/* What a save would write: the pictures and where / how big / how turned they are (not "ar", which is only a cache). */
+const boardSig = () => JSON.stringify(items.map(i => [i.path, Math.round(i.x), Math.round(i.y), Math.round(i.w), Math.round((i.r || 0) * 10), i.fx < 0 ? -1 : 1,
+                                                       Math.round((i.pr || 0) * 10), (i.c || [0, 0, 0, 0]).map(v => Math.round(v * 1000))]));
+let savedSig = "";                      // boardSig() when the board was last saved / opened
+if (proj.name && proj.sig) { projName = proj.name; savedSig = proj.sig; }
+const isDirty = () => !!projName && boardSig() !== savedSig;                           // a named board that changed since it was saved / opened
+const hasUnsaved = () => items.length > 0 && (!projName || boardSig() !== savedSig);   // changes that would be lost if the board were replaced
+function markSaved(name, dir, path) { projName = name; savedSig = boardSig(); proj = { dir, name, path, sig: savedSig }; saveProj(); }
+let projFlash = "";                     // a short message in the place of the name (for a few seconds)
+function refreshProj() {
+  const el = $("#projname");
+  if (projFlash) { el.textContent = projFlash; return; }
+  if (projName) { const d = isDirty(); el.textContent = "「" + projName + "」" + (d ? " ●" : ""); el.title = d ? "保存していない変更があります" : proj.path; }
+  else if (items.length) { el.textContent = "未保存"; el.title = "まだ、ファイルに保存していません"; }
+  else { el.textContent = ""; el.title = ""; }
+}
+function showProj(text, ms) {
+  projFlash = text || ""; refreshProj();
+  if (text && ms) setTimeout(() => { if (projFlash === text) { projFlash = ""; refreshProj(); } }, ms);
+}
+/* Asks what to do with unsaved changes before the board is replaced. Resolves "save" (only offered for a board that has a file),
+   "discard" or "cancel". */
+function askUnsaved(verb) {
+  return new Promise(resolve => {
+    const d = $("#udlg"), canSave = !!(projName && proj.path);
+    $("#umsg").textContent = canSave ? `「${projName}」に、保存していない変更があります。${verb}前に、保存しますか？`
+                                     : `いまのボードは、まだファイルに保存していません。このまま${verb}と、いまのボードは消えます。`;
+    $("#udiscard").textContent = `保存しないで${verb}`; $("#usave").hidden = !canSave;
+    let done = false; const fin = v => { if (done) return; done = true; if (d.open) d.close(); resolve(v); };
+    $("#ucancel").onclick = () => fin("cancel"); $("#udiscard").onclick = () => fin("discard"); $("#usave").onclick = () => fin("save");
+    d.oncancel = () => fin("cancel");                    // Esc
+    d.showModal(); $("#ucancel").focus();                // focus on Cancel: Enter by reflex changes nothing
+  });
+}
+async function overwriteSave() {         // writes the board over its own file; true when it worked
+  if (!projName || !proj.path || !items.length) return false;
+  try {
+    const r = await bapi("/api/board/save", { dir: proj.dir, name: projName, items, overwrite: true });
+    markSaved(r.name, proj.dir, r.path); paint(); showProj(`「${r.name}」を上書き保存しました`, 3500); return true;
+  } catch (e) { showProj("保存できませんでした: " + e.message, 7000); return false; }
+}
+async function bapi(url, body) {
+  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  let d = null; try { d = await r.json(); } catch (e) {}
+  if (!r.ok) { const err = new Error((d && d.detail) || "うまくいきませんでした"); err.status = r.status; throw err; }
+  return d;
+}
+const pd = { mode: "", dir: "", def: "", sel: null, overwrite: false, go: null };
+const pdMsg = (t, warn) => { $("#pmsg").textContent = t || ""; $("#pmsg").className = warn ? "warn" : ""; };
+const pdDir = () => { $("#pdir").value = pd.dir || pd.def || ""; };
+/* what is typed in the place box: a folder's full path, or the full path of a .board.json file (then the folder and that file) */
+function pdTyped() {
+  let v = $("#pdir").value.trim().replace(/^"+|"+$/g, ""), file = "";
+  if (/\.board\.json$/i.test(v)) { file = v; v = v.replace(/[\\/][^\\/]*$/, ""); }
+  if (v && v === pd.def) v = "";                       // the default folder is kept as "" (the server fills it in)
+  return { dir: v, file };
+}
+async function pdCommitDir() {
+  const t = pdTyped(); pd.dir = t.dir;
+  if (t.file) pdDir();                                  // a file's path was typed: show the folder it is in
+  if (pd.overwrite) { pd.overwrite = false; pdOk("保存"); pdMsg(""); }
+  if (!$("#plist").hidden) await pdList(t.file);
+}
+function pdOk(label, cls) { $("#pok").textContent = label; $("#pok").className = cls || "go"; $("#pok").disabled = false; }
+function pdLayout(o) {
+  $("#ptitle").textContent = o.title;
+  $("#pnamerow").hidden = !o.name; $("#pdirrow").hidden = !o.dir; $("#plist").hidden = !o.list;
+  pdMsg(o.msg, o.warn); pdOk(o.ok, o.okClass); pd.overwrite = false; pd.sel = null;
+}
+$("#pok").onclick = () => pd.go && pd.go();
+$("#pcancel").onclick = () => $("#pdlg").close();
+$("#pname").addEventListener("input", () => { if (pd.overwrite) { pd.overwrite = false; pdOk("保存"); pdMsg(""); } });
+$("#pname").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#pok").click(); } });
+$("#pchg").onclick = async () => {
+  $("#pchg").disabled = true;
+  try {
+    // open: pick the board file itself (only *.board.json are shown); save: pick the folder
+    const r = await bapi(pd.mode === "open" ? "/api/board/pickfile" : "/api/board/pickdir", { initial: pd.dir || pd.def });
+    if (r.path) {
+      $("#pdir").value = r.path; await pdCommitDir();
+      // in the file picker the button says "開く": so choosing a board there opens it right away
+      const nz = s => s.replace(/\//g, "\\").toLowerCase();
+      if (pd.mode === "open" && pd.sel && nz(pd.sel.path) === nz(r.path)) $("#pok").click();       // only the very file that was chosen
+    }
+  } catch (e) { pdMsg(e.message, true); }
+  $("#pchg").disabled = false;
+};
+$("#pdir").addEventListener("change", pdCommitDir);
+$("#pdir").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); pdCommitDir(); } });
+async function pdList(selectFile) {
+  const ul = $("#plist"); ul.innerHTML = ""; pd.sel = null; $("#pok").disabled = true;
+  let l;
+  try { l = await bapi("/api/board/list?dir=" + encodeURIComponent(pd.dir)); } catch (e) { pdMsg(e.message, true); return; }
+  pd.def = l.default; if (!$("#pdir").value) pdDir();
+  if (!l.files.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = "この場所に、保存されたボードはありません"; ul.appendChild(li); return; }
+  const same = (a, b) => a.replace(/\//g, "\\").toLowerCase() === b.replace(/\//g, "\\").toLowerCase();
+  let pick = null;
+  for (const f of l.files) {
+    const li = document.createElement("li"), nm = document.createElement("span"), meta = document.createElement("span");
+    nm.className = "nm"; nm.textContent = f.name; meta.className = "meta";
+    meta.textContent = `${f.count}枚　${new Date(f.mtime * 1000).toLocaleString("ja-JP", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+    li.append(nm, meta);
+    li.onclick = () => { ul.querySelectorAll("li").forEach(x => x.classList.remove("on")); li.classList.add("on"); pd.sel = f; $("#pok").disabled = false; };
+    li.ondblclick = () => { li.onclick(); $("#pok").click(); };
+    ul.appendChild(li);
+    if (selectFile && same(f.path, selectFile)) pick = li;
+  }
+  if (selectFile && !pick) pdMsg("指定したファイルは、見つかりませんでした。", true);
+  const first = pick || ul.firstElementChild;          // the newest (or the one that was typed) is already chosen
+  if (first) { first.onclick(); first.scrollIntoView({ block: "nearest" }); }
+}
+const newId = () => (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+
+/* "ファイル" menu: open / close on click, close on outside click, Esc, or after choosing an item */
+function fileMenu(open) {
+  const l = $("#filelist");
+  l.hidden = !open; $("#bfile").setAttribute("aria-expanded", String(open));
+  if (open) {                                       // right edge under the button; if that runs off the left of the window, left edge instead
+    l.style.right = "0"; l.style.left = "auto";
+    if (l.getBoundingClientRect().left < 4) { l.style.right = "auto"; l.style.left = "0"; }
+  }
+}
+$("#bfile").onclick = e => { e.stopPropagation(); fileMenu($("#filelist").hidden); };
+$("#filelist").addEventListener("click", () => fileMenu(false));            // after any item (a disabled one does not click)
+document.addEventListener("click", e => { if (!e.target.closest("#filemenu")) fileMenu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#filelist").hidden) { e.stopPropagation(); fileMenu(false); $("#bfile").focus(); } });
+addEventListener("blur", () => fileMenu(false));                           // clicking into the search page (outside this frame)
+
+$("#bsaveas").onclick = async () => {
+  if (!items.length) return;
+  pd.dir = proj.dir; pd.mode = "save"; $("#pchg").title = "保存場所のフォルダを選びます";
+  pdLayout({ title: "ボードに名前を付けて保存", name: true, dir: true, list: false, ok: "保存",
+             msg: "位置・大きさ・回転・トリミングを保存します（画像そのものは、コピーしません）。" });
+  $("#pname").value = projName || proj.name; pdDir();
+  pd.go = async () => {
+    const name = $("#pname").value.trim();
+    if (!name) { pdMsg("名前を入力してください。", true); $("#pname").focus(); return; }
+    pd.dir = pdTyped().dir;                             // the place as it is typed now
+    try {
+      const r = await bapi("/api/board/save", { dir: pd.dir, name, items, overwrite: pd.overwrite });
+      markSaved(r.name, pd.dir, r.path); paint();
+      $("#pdlg").close(); showProj(`「${r.name}」を保存しました`, 3500);
+    } catch (e) {
+      if (e.status === 409) { pd.overwrite = true; pdOk("上書きして保存", "danger"); pdMsg(`「${name}」は、すでにあります。上書きしますか？`, true); }
+      else pdMsg(e.message, true);
+    }
+  };
+  $("#pdlg").showModal(); $("#pname").focus(); $("#pname").select();
+  bapi("/api/board/list?dir=" + encodeURIComponent(pd.dir)).then(l => { pd.def = l.default; if (!pd.dir) pdDir(); }).catch(() => {});
+};
+
+$("#bopen").onclick = async () => {
+  pd.dir = proj.dir; pd.mode = "open"; $("#pchg").title = "保存したボードのファイルを選びます（.board.json）";
+  pdLayout({ title: "ボードを開く", name: false, dir: true, list: true, ok: "開く",
+             msg: items.length ? `※ いまのボード（${items.length}枚）は、開くと置き換わります。` : "" });
+  $("#pok").disabled = true; pdDir();
+  pd.go = async () => {
+    if (!pd.sel) return;
+    if (hasUnsaved()) {                                  // the board on screen is about to be replaced
+      const a = await askUnsaved("開く");
+      if (a === "cancel") return;
+      if (a === "save" && !(await overwriteSave())) return;
+    }
+    try {
+      const d = await bapi("/api/board/load?path=" + encodeURIComponent(pd.sel.path));
+      items = d.items.map(it => ({ ...it, id: newId() })); selId = null;
+      markSaved(d.name, pd.dir, pd.sel.path); paint(); save();
+      $("#pdlg").close();
+      showProj(d.unregistered ? `「${d.name}」（検索に無い画像 ${d.unregistered}枚は、表示されません）` : `「${d.name}」を開きました`, 6000);
+    } catch (e) { pdMsg(e.message, true); }
+  };
+  $("#pdlg").showModal(); $("#pcancel").focus();
+  await pdList();
+};
+
+$("#bsave").onclick = overwriteSave;
+$("#bclose").onclick = async () => {
+  if (hasUnsaved()) {                                    // nothing to ask when the board is saved (or empty)
+    const a = await askUnsaved("閉じる");
+    if (a === "cancel") return;
+    if (a === "save" && !(await overwriteSave())) return;
+  }
+  items = []; selId = null; projName = ""; savedSig = ""; proj = { dir: proj.dir, name: "", path: "", sig: "" }; saveProj();
+  projFlash = ""; paint(); save();
+};
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input, textarea, dialog")) return;      // typing a name must not delete a picture
+  if (crop) {
+    if (e.key === "Enter") endCrop(true);
+    else if (e.key === "Escape") endCrop(false);
+    return;
+  }
+  if (e.key === "Delete" || e.key === "Backspace") removeSel();
+  else if (e.key === "Escape") { selId = null; paint(); }
+});
+
+/* ---------- keep the server running while this window is open ---------- */
+const PAGE_ID = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
+const ping = () => fetch("/api/ping", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: PAGE_ID }) }).catch(() => {});
+ping(); setInterval(ping, 5000);
+addEventListener("pageshow", ping);
+addEventListener("pagehide", () => navigator.sendBeacon("/api/ping", new Blob([JSON.stringify({ id: PAGE_ID, bye: true })], { type: "application/json" })));
+
+fitSurface(); load(); paint(); takeInbox();
+</script>
+</body>
+</html>

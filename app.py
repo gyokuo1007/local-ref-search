@@ -1,0 +1,936 @@
+"""Local image search server (127.0.0.1 only).
+
+run:  python -m uvicorn app:app --host 127.0.0.1 --port 8000 --app-dir .
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import onnxruntime as ort
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from tokenizers import Tokenizer
+
+import fewshot
+import pose
+from common import HERE, ROOTS_PATH, connect, open_rgb
+
+CLIP_DIR = HERE / "models" / "clip"
+THUMB_DIR = HERE / "thumbs"
+STATIC_DIR = HERE / "static"
+THUMB_DIR.mkdir(exist_ok=True)
+
+# Helper processes (scan / embed / folder picker) use the console build of Python, but never show a console window,
+# even when the server itself was started windowless through pythonw.
+PYTHON = Path(sys.executable).with_name("python.exe")
+if not PYTHON.exists():
+    PYTHON = Path(sys.executable)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def norm(s: str) -> str:
+    return unicodedata.normalize("NFKC", s).lower()
+
+
+# --------------------------------------------------------------------------- data
+POSE_WEIGHT = 0.7        # how much the body pose counts next to the picture's look when a tag is learned with "ポーズも見る"
+
+
+def _unit(M):
+    """Each row scaled to length 1 (rows of all zeros stay zero)."""
+    n = np.linalg.norm(M, axis=1, keepdims=True)
+    return np.where(n > 0, M / np.maximum(n, 1e-9), 0).astype(np.float32)
+
+
+class Store:
+    """Everything in memory (images, embeddings, tags). Writes go straight to SQLite."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        con = connect()
+        rows = con.execute("SELECT path, folder, mtime, source FROM images ORDER BY path").fetchall()
+        n = len(rows)
+        self.paths = [r[0] for r in rows]
+        self.folder = [r[1] or "" for r in rows]          # relative to its root; "." = directly in the root
+        self.mtime = np.array([r[2] or 0 for r in rows], dtype=np.float64)
+        self.source = [r[3] or "" for r in rows]          # display name of the root
+        self.idx = {p: i for i, p in enumerate(self.paths)}
+        # An image's id is its position in `paths`, so ids shift when images are added or removed. The page puts this
+        # version in thumbnail / image URLs, so a browser never shows a cached picture for a number that now means another one.
+        self.version = hashlib.sha1("\n".join(self.paths).encode("utf-8")).hexdigest()[:10]
+
+        self.by_top = defaultdict(set)                    # top-level folder name -> idx
+        for i, f in enumerate(self.folder):
+            if f not in ("", "."):
+                self.by_top[f.split("\\")[0]].add(i)
+
+        self.emb = np.zeros((n, 640), dtype=np.float32)
+        self.has_emb = np.zeros(n, dtype=bool)
+        for p, v in con.execute("SELECT path, vec FROM embeddings"):
+            i = self.idx.get(p)
+            if i is not None:
+                self.emb[i] = np.frombuffer(v, dtype=np.float32)
+                self.has_emb[i] = True
+        # The CLIP image above sees only the centre square. `feat` (used to learn tags and to find similar images) also
+        # includes the whole picture (padded, nothing cut off), so hands, feet and heads near the edge count too.
+        full = self.emb.copy()                           # rows without a whole-picture embedding yet: same as the centre one
+        for p, v in con.execute("SELECT path, vec FROM embeddings_full"):
+            i = self.idx.get(p)
+            if i is not None:
+                full[i] = np.frombuffer(v, dtype=np.float32)
+        self.feat = np.hstack([self.emb, full]) * np.float32(1 / np.sqrt(2))
+        # Body pose (pose.py): optional extra for learning a tag ("ポーズも見る"). `pose_a` / `pose_m` are the pose and its
+        # mirror image, scaled so the pose counts about as much as the picture's look; rows without a body are all zero.
+        pose_raw = np.zeros((n, pose.POSE_DIM), dtype=np.float32)
+        self.pose_n = 0
+        for p, v in con.execute("SELECT path, vec FROM poses"):
+            i = self.idx.get(p)
+            if i is not None and v:
+                pose_raw[i] = np.frombuffer(v, dtype=np.float32)
+                self.pose_n += 1
+        pose_mir = np.array([pose.mirror(r) if r.any() else r for r in pose_raw], dtype=np.float32).reshape(n, pose.POSE_DIM)
+        self.pose_a, self.pose_m = _unit(pose_raw) * POSE_WEIGHT, _unit(pose_mir) * POSE_WEIGHT
+
+        self.manual = [set() for _ in range(n)]          # confirmed tags
+        self.by_manual = defaultdict(set)
+        for p, t in con.execute("SELECT path, tag FROM manual_tags"):
+            i = self.idx.get(p)
+            if i is not None:
+                self.manual[i].add(t)
+                self.by_manual[t].add(i)
+
+        self.auto = [dict() for _ in range(n)]            # estimated tags: idx -> {tag: probability}
+        self.by_auto = defaultdict(set)
+        for p, t, s in con.execute("SELECT path, tag, score FROM auto_tags"):
+            i = self.idx.get(p)
+            if i is not None:
+                self.auto[i][t] = s
+                self.by_auto[t].add(i)
+
+        self.neg = defaultdict(set)                       # tag -> idx marked "not this"
+        for p, t in con.execute("SELECT path, tag FROM manual_neg"):
+            i = self.idx.get(p)
+            if i is not None:
+                self.neg[t].add(i)
+
+        self.order = dict(con.execute("SELECT tag, pos FROM tag_order"))   # order of the tag list on the left (set by dragging)
+        con.close()
+
+    def _write(self, *statements):
+        con = connect()
+        for sql, args in statements:
+            con.execute(sql, args)
+        con.commit()
+        con.close()
+
+    def _forget_auto(self, i, tag):
+        self.auto[i].pop(tag, None)
+        self.by_auto[tag].discard(i)
+        if not self.by_auto[tag]:
+            del self.by_auto[tag]
+
+    def add_manual(self, i, tag):
+        p = self.paths[i]
+        with self.lock:
+            self._write(
+                ("INSERT OR IGNORE INTO manual_tags VALUES (?,?)", (p, tag)),
+                ("DELETE FROM manual_neg WHERE path=? AND tag=?", (p, tag)),
+                ("DELETE FROM auto_tags WHERE path=? AND tag=?", (p, tag)),
+            )
+            self.manual[i].add(tag)
+            self.by_manual[tag].add(i)
+            self.neg[tag].discard(i)
+            self._forget_auto(i, tag)
+
+    def del_manual(self, i, tag):
+        with self.lock:
+            self._write(("DELETE FROM manual_tags WHERE path=? AND tag=?", (self.paths[i], tag)))
+            self.manual[i].discard(tag)
+            self.by_manual[tag].discard(i)
+            if not self.by_manual[tag]:
+                del self.by_manual[tag]
+
+    def add_neg(self, i, tag):
+        p = self.paths[i]
+        with self.lock:
+            self._write(
+                ("INSERT OR IGNORE INTO manual_neg VALUES (?,?)", (p, tag)),
+                ("DELETE FROM auto_tags WHERE path=? AND tag=?", (p, tag)),
+            )
+            self.neg[tag].add(i)
+            self._forget_auto(i, tag)
+
+    def set_auto(self, tag, pairs, scope):
+        """Replace the estimated `tag` inside `scope` (set of idx) with pairs [(idx, prob)]."""
+        with self.lock:
+            stale = [i for i in self.by_auto.get(tag, ()) if i in scope]
+            self._write(
+                *[("DELETE FROM auto_tags WHERE path=? AND tag=?", (self.paths[i], tag)) for i in stale],
+                *[("INSERT OR REPLACE INTO auto_tags VALUES (?,?,?)", (self.paths[i], tag, p)) for i, p in pairs],
+            )
+            for i in stale:
+                self._forget_auto(i, tag)
+            for i, p in pairs:
+                self.auto[i][tag] = p
+                self.by_auto[tag].add(i)
+
+    def set_order(self, tags):
+        """Remember the order of the tag list. Tags that are not in `tags` go after these, by number of images."""
+        with self.lock:
+            self._write(("DELETE FROM tag_order", ()),
+                        *[("INSERT INTO tag_order VALUES (?,?)", (t, i)) for i, t in enumerate(tags)])
+            self.order = {t: i for i, t in enumerate(tags)}
+
+    def clear_auto(self, tag):
+        with self.lock:
+            self._write(("DELETE FROM auto_tags WHERE tag=?", (tag,)))
+            for i in list(self.by_auto.get(tag, ())):
+                self._forget_auto(i, tag)
+
+
+S = Store()
+
+
+def tagged(tag):
+    """Images carrying `tag`, confirmed or estimated."""
+    return S.by_manual.get(tag, set()) | S.by_auto.get(tag, set())
+
+
+def reload_store():
+    global S
+    S = Store()          # swap in one step so running requests never see a half-loaded store
+    _score_cache.clear()
+
+
+# --------------------------------------------------------------------------- text encoder
+_tok = Tokenizer.from_file(str(CLIP_DIR / "textual" / "tokenizer.json"))
+_tok.enable_truncation(max_length=77)
+_tok.enable_padding(length=77, pad_id=_tok.token_to_id("<pad>") or 1, pad_token="<pad>")
+_text_sess = ort.InferenceSession(
+    str(CLIP_DIR / "textual" / "model.onnx"), providers=["DmlExecutionProvider", "CPUExecutionProvider"]
+)
+_text_cache = {}
+
+
+def embed_text(text: str):
+    if text not in _text_cache:
+        enc = _tok.encode(text)
+        out = _text_sess.run(None, {
+            "input_ids": np.array([enc.ids], dtype=np.int32),
+            "attention_mask": np.array([enc.attention_mask], dtype=np.int32),
+        })[0][0].astype(np.float32)
+        if len(_text_cache) > 500:
+            _text_cache.clear()
+        _text_cache[text] = out / (np.linalg.norm(out) + 1e-9)
+    return _text_cache[text]
+
+
+# --------------------------------------------------------------------------- query parsing
+def parse_query(q, off):
+    """Split a query into hard filters (folder names, tag names) and the leftover text for CLIP.
+
+    Returns (clip_text, [sets of idx that must all match], [chips describing what was understood]).
+    `off` holds keys the user switched off.
+    """
+    text = norm(q)
+    tokens = text.split()
+    filters, chips = [], []
+
+    def take(key, idxs, kind, label):
+        """If `key` appears in the query (single characters only as a whole word), consume it."""
+        nonlocal text
+        i = text.find(key)
+        if key in off or i < 0 or (len(key) < 2 and key not in tokens):
+            return
+        text = text[:i] + " " * len(key) + text[i + len(key):]
+        filters.append(idxs)
+        chips.append({"key": key, "kind": kind, "label": label, "count": len(idxs)})
+
+    for name in sorted(S.by_top, key=len, reverse=True):
+        take(norm(name), S.by_top[name], "folder", f"フォルダ: {name}")
+    for tag in sorted(set(S.by_manual) | set(S.by_auto), key=len, reverse=True):
+        take(norm(tag), tagged(tag), "manual", f"タグ: {tag}")
+    return re.sub(r"\s+", " ", text).strip(), filters, chips
+
+
+# --------------------------------------------------------------------------- search
+app = FastAPI()
+
+
+def mask_of(idxs):
+    m = np.zeros(len(S.paths), dtype=bool)
+    if idxs:
+        m[list(idxs)] = True
+    return m
+
+
+def filter_mask(source, folder):
+    """Images inside the chosen root and (optionally) folder, subfolders included."""
+    mask = np.ones(len(S.paths), dtype=bool)
+    if source:
+        mask &= np.array([s == source for s in S.source], dtype=bool)
+    if folder:
+        sub = folder + "\\"
+        mask &= np.array([f == folder or f.startswith(sub) for f in S.folder], dtype=bool)
+    return mask
+
+
+def items_of(order):
+    return [{"id": int(i)} for i in order]
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/icon.png")
+def icon_png():
+    """512px icon. The app window's taskbar icon is taken from here (the .ico's small sizes look blurry when enlarged)."""
+    return FileResponse(HERE / "icon.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/favicon.ico")
+def favicon():
+    """The tab icon: the same icon as the shortcut."""
+    return FileResponse(HERE / "icon.ico", media_type="image/x-icon", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/board")
+def board():
+    return FileResponse(STATIC_DIR / "board.html", headers={"Cache-Control": "no-cache"})
+
+
+# --------------------------------------------------------------------------- board projects (saved boards)
+# A saved board is one small JSON file, "<name>.board.json". It holds the pictures' paths and where / how big / how turned they
+# are (not the pictures themselves). Default place: the "ボード" folder inside the app folder (made when first needed).
+BOARD_DIR = HERE / "ボード"
+BOARD_EXT = ".board.json"
+_BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
+
+
+def _board_folder(d: str) -> Path:
+    d = (d or "").strip().strip('"')
+    p = Path(d) if d else BOARD_DIR
+    if not p.is_absolute():
+        raise HTTPException(400, "保存場所は、フォルダのフルパスで指定してください")
+    return p
+
+
+def _board_name(n: str) -> str:
+    n = _BAD_NAME.sub("", (n or "").strip()).strip(" .")
+    if n.lower().endswith(BOARD_EXT):
+        n = n[: -len(BOARD_EXT)].strip(" .")
+    if not n:
+        raise HTTPException(400, "名前を入力してください")
+    n = n[:100]
+    return n + "_" if n.split(".")[0].upper() in _RESERVED else n
+
+
+def _clean_items(items):
+    """Keep only the fields the board uses, with sane types."""
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or not isinstance(it.get("path"), str) or not it["path"]:
+            continue
+        try:
+            c = [float(v) for v in (it.get("c") or [0, 0, 0, 0])][:4]
+            if len(c) != 4:
+                c = [0, 0, 0, 0]
+            item = {"id": str(it.get("id") or ""), "path": it["path"], "x": float(it.get("x", 0)), "y": float(it.get("y", 0)),
+                    "w": float(it.get("w", 320)), "r": float(it.get("r", 0)), "fx": -1 if float(it.get("fx", 1)) < 0 else 1,
+                    "ar": float(it["ar"]) if it.get("ar") else 0, "c": c}
+            if it.get("pr"):                                   # the picture's own turn inside its box (set while trimming)
+                item["pr"] = float(it["pr"])
+            out.append(item)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+class BoardSave(BaseModel):
+    dir: str = ""
+    name: str
+    items: list = []           # anything that is not a proper picture entry is dropped by _clean_items
+    overwrite: bool = False
+
+
+@app.post("/api/board/save")
+def board_save(b: BoardSave):
+    folder, name = _board_folder(b.dir), _board_name(b.name)
+    target = folder / (name + BOARD_EXT)
+    if target.exists() and not b.overwrite:
+        raise HTTPException(409, "同じ名前のボードがあります")
+    items = _clean_items(b.items)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        tmp.write_text(json.dumps({"app": "資料検索-board", "version": 1, "name": name,
+                                   "saved": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": items}, ensure_ascii=False, indent=1),
+                       encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as e:
+        raise HTTPException(400, f"保存できませんでした: {e.strerror or e}")
+    return {"path": str(target), "dir": str(folder), "name": name, "count": len(items)}
+
+
+@app.get("/api/board/list")
+def board_list(dir: str = ""):
+    folder = _board_folder(dir)
+    files = []
+    if folder.is_dir():
+        for f in sorted(folder.glob("*" + BOARD_EXT), key=lambda q: q.stat().st_mtime, reverse=True)[:300]:
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                count = len(d.get("items", [])) if isinstance(d, dict) else 0
+            except (OSError, ValueError):
+                continue
+            files.append({"name": f.name[: -len(BOARD_EXT)], "path": str(f), "mtime": f.stat().st_mtime, "count": count})
+    return {"dir": str(folder), "default": str(BOARD_DIR), "files": files}
+
+
+@app.get("/api/board/load")
+def board_load(path: str):
+    f = Path(path)
+    if not f.name.lower().endswith(BOARD_EXT) or not f.is_file():
+        raise HTTPException(404, "ボードのファイルが見つかりません")
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(400, "ボードのファイルを読めませんでした")
+    items = _clean_items(d.get("items") if isinstance(d, dict) else None)
+    return {"name": f.name[: -len(BOARD_EXT)], "dir": str(f.parent), "items": items,
+            "unregistered": sum(1 for it in items if it["path"] not in S.idx)}      # pictures the search no longer knows (they cannot be shown)
+
+
+class PickDir(BaseModel):
+    initial: str = ""
+
+
+@app.post("/api/board/pickfile")
+def board_pickfile(b: PickDir):
+    """Open the Windows file picker (showing only saved boards) and return the chosen file's path."""
+    code = (
+        "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
+        "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+        "print(filedialog.askopenfilename(parent=r, title='開くボードを選んでください', initialdir=sys.argv[1] or None, "
+        "filetypes=[('保存したボード (*.board.json)', '*.board.json'), ('すべてのファイル', '*.*')]))\n"
+    )
+    start = b.initial if b.initial and Path(b.initial).is_dir() else (str(BOARD_DIR) if BOARD_DIR.is_dir() else str(HERE))
+    try:
+        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
+    except subprocess.TimeoutExpired:
+        out = ""
+    return {"path": os.path.normpath(out) if out else ""}
+
+
+@app.post("/api/board/pickdir")
+def board_pickdir(b: PickDir):
+    """Open the Windows folder picker (for the board's save place) and return the chosen path."""
+    code = (
+        "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
+        "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+        "print(filedialog.askdirectory(parent=r, title='ボードの保存場所を選んでください', initialdir=sys.argv[1] or None, mustexist=False))\n"
+    )
+    start = b.initial if b.initial and Path(b.initial).is_dir() else (str(BOARD_DIR) if BOARD_DIR.is_dir() else str(HERE))
+    try:
+        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
+    except subprocess.TimeoutExpired:
+        out = ""
+    return {"path": os.path.normpath(out) if out else ""}
+
+
+@app.get("/api/search")
+def search(q: str = "", tags: str = "", source: str = "", folder: str = "", off: str = "",
+           offset: int = 0, limit: int = 60):
+    mask = filter_mask(source, folder)
+    clip_text, chips = "", []
+    if q.strip():
+        clip_text, filters, chips = parse_query(q, {norm(x) for x in off.split(",") if x})
+        for idxs in filters:
+            mask &= mask_of(idxs)
+    for tag in [t for t in tags.split(",") if t]:
+        mask &= mask_of(tagged(tag))
+
+    score = np.zeros(len(S.paths), dtype=np.float32)
+    if clip_text:
+        score = (S.emb @ embed_text(clip_text)) * S.has_emb
+    cand = np.where(mask)[0]
+    rank = score if clip_text else S.mtime          # no words -> newest first
+    order = cand[np.argsort(-rank[cand], kind="stable")]
+    return {"total": int(len(order)), "items": items_of(order[offset: offset + limit]),
+            "interpreted": chips, "clip_text": clip_text, "ver": S.version}
+
+
+@app.get("/api/similar/{i}")
+def similar(i: int, source: str = "", folder: str = "", offset: int = 0, limit: int = 60):
+    if not 0 <= i < len(S.paths) or not S.has_emb[i]:
+        raise HTTPException(404)
+    sims = S.feat @ S.feat[i]
+    mask = filter_mask(source, folder) & S.has_emb
+    mask[i] = False
+    cand = np.where(mask)[0]
+    order = cand[np.argsort(-sims[cand], kind="stable")]
+    return {"total": int(len(order)), "items": items_of(order[offset: offset + limit]), "ver": S.version}
+
+
+@app.get("/api/image/{i}")
+def image_info(i: int):
+    if not 0 <= i < len(S.paths):
+        raise HTTPException(404)
+    return {
+        "name": Path(S.paths[i]).name,
+        "path": S.paths[i],
+        "folder": S.folder[i],
+        "manual": sorted(S.manual[i]),
+        "estimated": [{"tag": t, "prob": round(p, 2)} for t, p in sorted(S.auto[i].items(), key=lambda kv: -kv[1])],
+    }
+
+
+@app.post("/api/image/{i}/reveal")
+def reveal(i: int):
+    """Open the image's folder in Windows Explorer with the file selected."""
+    if not 0 <= i < len(S.paths):
+        raise HTTPException(404)
+    path = os.path.normpath(S.paths[i])
+    if not os.path.exists(path):
+        raise HTTPException(404, "ファイルが見つかりません。移動または削除された可能性があります。")
+    subprocess.Popen(f'explorer /select,"{path}"')     # one string: Explorer wants the quotes around the path only
+    return {"ok": True}
+
+
+@app.get("/api/facets")
+def facets(source: str = ""):
+    per_source = defaultdict(int)
+    per_folder = defaultdict(int)        # folder path -> images at or below it (only for the chosen source)
+    trees = defaultdict(lambda: defaultdict(int))     # the same for every source (the place menu opens folders of all of them)
+    for s, f in zip(S.source, S.folder):
+        per_source[s] += 1
+        if f not in ("", "."):
+            parts = f.split("\\")
+            for k in range(1, len(parts) + 1):
+                p = "\\".join(parts[:k])
+                trees[s][p] += 1
+                if s == source:
+                    per_folder[p] += 1
+    manual = [{"tag": t, "count": len(S.by_manual.get(t, ())), "est": len(S.by_auto.get(t, ()))}
+              for t in set(S.by_manual) | set(S.by_auto)]
+    # tags the user has placed by dragging come first, in that order; the others follow, most images first
+    manual.sort(key=lambda x: (0, S.order[x["tag"]], "") if x["tag"] in S.order
+                else (1, -(x["count"] + x["est"]), x["tag"]))
+    return {
+        "sources": [{"name": s, "count": c} for s, c in per_source.items() if s],
+        "folders": [{"path": p, "count": c, "depth": p.count("\\")} for p, c in sorted(per_folder.items())],
+        "trees": {s: [{"path": p, "count": c, "depth": p.count("\\")} for p, c in sorted(t.items())] for s, t in trees.items() if s},
+        "manual": manual,
+    }
+
+
+# --------------------------------------------------------------------------- tags
+class ItemTag(BaseModel):
+    id: int
+    tag: str
+
+
+def check_item(b: ItemTag):
+    tag = b.tag.strip()
+    if not tag or not 0 <= b.id < len(S.paths):
+        raise HTTPException(400)
+    return tag
+
+
+@app.post("/api/manual")
+def add_manual(b: ItemTag):
+    S.add_manual(b.id, check_item(b))
+    return {"ok": True}
+
+
+@app.post("/api/manual/delete")
+def del_manual(b: ItemTag):
+    S.del_manual(b.id, check_item(b))
+    return {"ok": True}
+
+
+@app.post("/api/auto/confirm")
+def auto_confirm(b: ItemTag):
+    S.add_manual(b.id, check_item(b))        # estimated -> confirmed
+    return {"ok": True}
+
+
+@app.post("/api/auto/reject")
+def auto_reject(b: ItemTag):
+    S.add_neg(b.id, check_item(b))           # "not this"; also drops the estimate
+    return {"ok": True}
+
+
+class TagOrder(BaseModel):
+    tags: list[str]
+
+
+@app.post("/api/tag_order")
+def tag_order(b: TagOrder):
+    seen, tags = set(), []
+    for t in b.tags:
+        t = t.strip()
+        if t and t not in seen:
+            seen.add(t)
+            tags.append(t)
+    S.set_order(tags)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- learn from examples
+_score_cache = {}
+
+
+def _score_with_pose(pos, neg):
+    """Learn from the picture's look plus the body pose. Every example is also used mirrored (a pose and its mirror image are
+    the same pose), and an image's score is the better of its two readings."""
+    n = len(S.paths)
+    E = np.vstack([np.hstack([S.feat, S.pose_a]), np.hstack([S.feat, S.pose_m])])
+    valid = np.r_[S.has_emb, S.has_emb]
+    scores, mode = fewshot.score_by_examples(E, valid, list(pos) + [i + n for i in pos], list(neg) + [i + n for i in neg])
+    return np.maximum(scores[:n], scores[n:]), mode
+
+
+def get_scores(tag, use_pose=False):
+    """Train on the confirmed examples of `tag` (cached until the examples change)."""
+    pos = tuple(sorted(S.by_manual.get(tag, ())))
+    neg = tuple(sorted(S.neg.get(tag, ())))
+    if not pos:
+        raise HTTPException(400, "このタグを付けた画像がありません")
+    use_pose = bool(use_pose) and S.pose_n > 0
+    key = (tag, pos, neg, use_pose)
+    if key not in _score_cache:
+        if len(_score_cache) >= 6:
+            _score_cache.pop(next(iter(_score_cache)))
+        _score_cache[key] = _score_with_pose(pos, neg) if use_pose else fewshot.score_by_examples(S.feat, S.has_emb, list(pos), list(neg))
+    scores, mode = _score_cache[key]
+    return scores, mode, pos, neg
+
+
+def sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -30, 30)))
+
+
+def candidates(tag, source, folder, use_pose=False):
+    """Images in scope that are not yet judged for `tag` (neither confirmed nor "not this")."""
+    scores, mode, pos, neg = get_scores(tag, use_pose)
+    mask = filter_mask(source, folder) & S.has_emb
+    for i in pos + neg:
+        mask[i] = False
+    return scores, mode, pos, neg, np.where(mask)[0]
+
+
+@app.get("/api/suggest")
+def suggest(tag: str, source: str = "", folder: str = "", limit: int = 60, threshold: float = 0.95,
+            view: str = "top", pose: int = 0):
+    """Candidates for `tag`. view=top: most likely first. view=border: just above `threshold`, least sure first.
+    pose=1: also look at the body pose (needs the pose data, see S.pose_n)."""
+    scores, mode, pos, neg, cand = candidates(tag, source, folder, bool(pose))
+    prob = sigmoid(scores) if mode == "classifier" else None
+    n_above = int((prob[cand] >= threshold).sum()) if prob is not None else 0
+    if view == "border" and prob is not None:
+        sel = cand[prob[cand] >= threshold]
+        order = sel[np.argsort(prob[sel], kind="stable")][:limit]
+    else:
+        order = cand[np.argsort(-scores[cand], kind="stable")][:limit]
+    items = items_of(order)
+    for it in items:
+        it["est"] = tag in S.auto[it["id"]]
+        it["prob"] = round(float(prob[it["id"]]), 3) if prob is not None else None
+    return {"mode": mode, "n_pos": len(pos), "n_neg": len(neg), "total": int(len(cand)),
+            "n_above": n_above, "n_est": len(S.by_auto.get(tag, ())), "items": items, "ver": S.version,
+            "pose_n": S.pose_n, "pose_used": bool(pose) and S.pose_n > 0}
+
+
+@app.get("/api/autotag/count")
+def autotag_count(tag: str, threshold: float = 0.95, source: str = "", folder: str = "", pose: int = 0):
+    scores, mode, pos, neg, cand = candidates(tag, source, folder, bool(pose))
+    n = int((sigmoid(scores[cand]) >= threshold).sum()) if mode == "classifier" else 0
+    return {"mode": mode, "n_above": n, "n_est": len(S.by_auto.get(tag, ()))}
+
+
+class AutoTag(BaseModel):
+    tag: str
+    threshold: float = 0.95
+    source: str = ""
+    folder: str = ""
+    pose: int = 0
+
+
+@app.post("/api/autotag")
+def autotag(b: AutoTag):
+    """Give the estimated tag to every image in scope whose confidence >= threshold."""
+    scores, mode, pos, neg, cand = candidates(b.tag, b.source, b.folder, bool(b.pose))
+    if mode != "classifier":
+        raise HTTPException(400, "見本が3枚以上必要です")
+    prob = sigmoid(scores)
+    sel = cand[prob[cand] >= b.threshold]
+    S.set_auto(b.tag, [(int(i), float(prob[i])) for i in sel], {int(i) for i in cand})
+    return {"n": int(len(sel)), "n_est": len(S.by_auto.get(b.tag, ()))}
+
+
+class TagOnly(BaseModel):
+    tag: str
+
+
+@app.post("/api/autotag/clear")
+def autotag_clear(b: TagOnly):
+    S.clear_auto(b.tag)
+    return {"ok": True}
+
+
+class Review(BaseModel):
+    tag: str
+    add: list[int] = []
+    reject: list[int] = []
+
+
+@app.post("/api/review")
+def review(b: Review):
+    tag = b.tag.strip()
+    if not tag:
+        raise HTTPException(400)
+    n = len(S.paths)
+    for i in b.add:
+        if 0 <= i < n:
+            S.add_manual(i, tag)
+    for i in b.reject:
+        if 0 <= i < n:
+            S.add_neg(i, tag)
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- folder management
+JOB = {"running": False, "phase": "", "done": 0, "total": 0, "error": ""}
+_job_lock = threading.Lock()
+_PROGRESS = re.compile(r"^progress (\d+)/(\d+)")
+BUSY = "いま別の取り込みが動いています。終わってからもう一度どうぞ。"
+
+
+def read_roots():
+    return json.loads(ROOTS_PATH.read_text(encoding="utf-8")) if ROOTS_PATH.exists() else []
+
+
+def write_roots(roots):
+    ROOTS_PATH.write_text(json.dumps(roots, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def run_step(script, phase):
+    JOB.update(phase=phase, done=0, total=0)
+    proc = subprocess.Popen(
+        [str(PYTHON), "-I", "-X", "utf8", str(HERE / script)],
+        cwd=str(HERE), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+        creationflags=NO_WINDOW,
+    )
+    for line in proc.stdout:
+        m = _PROGRESS.match(line.strip())
+        if m:
+            JOB.update(done=int(m.group(1)), total=int(m.group(2)))
+    return proc.wait()
+
+
+def job_main():
+    try:
+        for script, phase in (("scan.py", "画像を登録中"), ("embed.py", "特徴を計算中"), ("posefeat.py", "ポーズを解析中")):
+            if run_step(script, phase) != 0:
+                JOB["error"] = f"{script} が失敗しました"
+                break
+        reload_store()
+    except Exception as e:  # noqa: BLE001
+        JOB["error"] = str(e)
+    finally:
+        JOB.update(running=False, phase="")
+
+
+def start_job():
+    with _job_lock:
+        if JOB["running"]:
+            raise HTTPException(409, BUSY)
+        JOB.update(running=True, phase="準備中", done=0, total=0, error="")
+    threading.Thread(target=job_main, daemon=True).start()
+
+
+@app.get("/api/job")
+def job_status():
+    return dict(JOB)
+
+
+@app.get("/api/roots")
+def roots_list():
+    counts, tags, est, neg = (defaultdict(int) for _ in range(4))
+    for i, s in enumerate(S.source):
+        counts[s] += 1
+        tags[s] += len(S.manual[i])          # confirmed tags put on this folder's images
+        est[s] += len(S.auto[i])             # estimated tags
+    for idxs in S.neg.values():              # "not this" records
+        for i in idxs:
+            neg[S.source[i]] += 1
+    return {
+        "roots": [{"name": r["name"], "path": r["path"], "exists": Path(r["path"]).is_dir(),
+                   "count": counts.get(r["name"], 0), "tags": tags.get(r["name"], 0),
+                   "est": est.get(r["name"], 0), "neg": neg.get(r["name"], 0)} for r in read_roots()],
+        "job": dict(JOB),
+    }
+
+
+@app.post("/api/roots/pick")
+def roots_pick():
+    """Open the Windows folder picker on this PC and return the chosen path."""
+    code = (
+        "import tkinter as tk\nfrom tkinter import filedialog\n"
+        "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+        "print(filedialog.askdirectory(parent=r, title='検索に追加するフォルダを選んでください'))\n"
+    )
+    try:
+        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
+    except subprocess.TimeoutExpired:
+        out = ""
+    return {"path": os.path.normpath(out) if out else ""}
+
+
+class RootBody(BaseModel):
+    path: str = ""
+    name: str = ""
+    purge: bool = False        # remove: also erase the tags, "not this" records, estimates and thumbnails of its images
+
+
+@app.post("/api/roots/add")
+def roots_add(b: RootBody):
+    p = Path(b.path.strip().strip('"'))
+    if not b.path.strip() or not p.is_dir():
+        raise HTTPException(400, "フォルダが見つかりません。パスを確かめてください。")
+    roots = read_roots()
+    new = os.path.normcase(os.path.abspath(p))
+    for r in roots:
+        old = os.path.normcase(os.path.abspath(r["path"]))
+        if new == old or new.startswith(old + os.sep) or old.startswith(new + os.sep):
+            raise HTTPException(400, f"登録済みの「{r['name']}」と重なっています。")
+    if JOB["running"]:
+        raise HTTPException(409, BUSY)
+    base = b.name.strip() or p.name or str(p)
+    taken, name, n = {r["name"] for r in roots}, base, 2
+    while name in taken:
+        name, n = f"{base} ({n})", n + 1
+    write_roots(roots + [{"name": name, "path": str(p)}])
+    start_job()
+    return {"ok": True}
+
+
+@app.post("/api/roots/refresh")
+def roots_refresh():
+    start_job()
+    return {"ok": True}
+
+
+@app.post("/api/roots/remove")
+def roots_remove(b: RootBody):
+    """Remove a folder from the search index (purge=False), or unregister it completely (purge=True).
+    Image files on disk are never touched."""
+    if JOB["running"]:
+        raise HTTPException(409, "取り込み中は外せません。終わってからもう一度どうぞ。")
+    roots = read_roots()
+    if not any(r["name"] == b.name for r in roots):
+        raise HTTPException(404, "そのフォルダは登録されていません。")
+    con = connect()
+    tables = ["embeddings", "embeddings_full", "poses", "auto_tags"] + (["manual_tags", "manual_neg"] if b.purge else [])
+    paths = [r[0] for r in con.execute("SELECT path FROM images WHERE source=?", (b.name,))] if b.purge else []
+    for table in tables:
+        con.execute(f"DELETE FROM {table} WHERE path IN (SELECT path FROM images WHERE source=?)", (b.name,))
+    con.execute("DELETE FROM images WHERE source=?", (b.name,))
+    if b.purge:       # forget the position of tags that no longer exist anywhere
+        con.execute("DELETE FROM tag_order WHERE tag NOT IN (SELECT tag FROM manual_tags UNION SELECT tag FROM auto_tags)")
+    con.commit()
+    con.close()
+    for p in paths:   # thumbnails (a cache, named after the image path)
+        (THUMB_DIR / (hashlib.sha1(p.encode("utf-8")).hexdigest() + ".jpg")).unlink(missing_ok=True)
+    write_roots([r for r in roots if r["name"] != b.name])
+    reload_store()
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------------- stop with the browser
+# Every open page pings now and then and says goodbye when it is closed. When no page is left (and no import is
+# running) the server exits, so closing the browser also stops the server.
+GRACE = 10              # seconds to wait after the last page closed (a reload comes back within this time)
+STALE = 180             # a page that never said goodbye (crash) counts as closed after this long
+NEVER_OPENED = 300      # exit if no page ever connected (for example the browser failed to open)
+KEEP_ALIVE = bool(os.environ.get("ILLUST_KEEP_ALIVE"))      # testing: never stop by itself
+_pages = {}             # page id -> time of its last ping
+_seen_page = [False]
+
+
+class Ping(BaseModel):
+    id: str
+    bye: bool = False
+
+
+@app.post("/api/ping")
+def ping(b: Ping):
+    if b.bye:
+        _pages.pop(b.id, None)
+    else:
+        _pages[b.id] = time.monotonic()
+        _seen_page[0] = True
+    return {"ok": True}
+
+
+def watch_pages():
+    last_active = time.monotonic()
+    while True:
+        time.sleep(2)
+        now = time.monotonic()
+        for pid in [p for p, t in list(_pages.items()) if now - t > STALE]:
+            _pages.pop(pid, None)
+        if _pages or JOB["running"]:
+            last_active = now
+        elif now - last_active > (GRACE if _seen_page[0] else NEVER_OPENED):
+            os._exit(0)
+
+
+if not KEEP_ALIVE:
+    threading.Thread(target=watch_pages, daemon=True).start()
+
+
+# --------------------------------------------------------------------------- files
+@app.get("/img/{i}")
+def full_image(i: int):
+    if not 0 <= i < len(S.paths):
+        raise HTTPException(404)
+    return FileResponse(S.paths[i])
+
+
+@app.get("/file")
+def file_by_path(path: str):
+    """An image by its full path (the board keeps paths, because ids shift). Only registered images are served."""
+    if path not in S.idx or not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/thumb/{i}")
+def thumb(i: int):
+    if not 0 <= i < len(S.paths):
+        raise HTTPException(404)
+    p = S.paths[i]
+    out = THUMB_DIR / (hashlib.sha1(p.encode("utf-8")).hexdigest() + ".jpg")
+    if not out.exists():
+        img = open_rgb(p)
+        img.thumbnail((420, 420))
+        img.save(out, "JPEG", quality=85)
+    return FileResponse(out, headers={"Cache-Control": "public, max-age=86400"})

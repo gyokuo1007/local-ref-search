@@ -1,0 +1,20 @@
+﻿検索用モデルについて
+====================
+
+場所:   models\clip\
+入手元: https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus
+内容:   M-CLIP の「XLM-Roberta-Large-Vit-B-16Plus」（多言語の CLIP）を、ONNX 形式に変換したものです。
+        変換して公開しているのは immich-app です。
+
+関連するプロジェクトとライセンス（確認できたもの）
+  ・M-CLIP のコード            MIT ライセンス
+      https://github.com/FreddeFrallan/Multilingual-Clip
+  ・文章側の元のモデル XLM-RoBERTa-large   MIT ライセンス
+      https://huggingface.co/FacebookAI/xlm-roberta-large
+  ・画像側は、OpenCLIP の ViT-B-16-plus-240 と同じ構成です。
+      https://github.com/mlfoundations/open_clip
+
+ご注意
+  入手元のページ（immich-app）にも、M-CLIP のモデルのページにも、
+  学習済みの重みファイルについての、ライセンスの記載がありません。
+  再配布や商用利用をするときは、各プロジェクトの条件を、ご自身で確認してください。

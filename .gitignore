@@ -1,0 +1,21 @@
+# --- your own data (never upload) ---
+illust.db
+illust.db-*
+roots.json
+thumbs/
+server.log
+ボード/
+*.board.json
+*.lnk
+
+# --- large / downloaded parts (see README: how to set up) ---
+python/
+models/clip/
+.venv/
+.python/
+.uv-cache/
+tools/uv.exe
+
+# --- caches ---
+__pycache__/
+*.pyc

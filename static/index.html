@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>資料検索</title>
+<link rel="icon" href="/icon.png" type="image/png" sizes="512x512">
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script>
+  // Apply the saved theme (or the PC setting) before the page is drawn, so there is no flash.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) {}
+    if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f5f5f5; --panel: #ffffff; --text: #111111; --muted: #6b6b6b; --line: #d4d4d4;
+    --radius: 4px;
+    --shadow: 0 10px 32px rgba(0,0,0,.18);
+    --danger: #c62828;
+  }
+  :root { color-scheme: light; }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --danger: #ff6b6b;
+    --bg: #141414; --panel: #1c1c1c; --text: #eeeeee; --muted: #9a9a9a; --line: #3a3a3a;
+  }
+  * { box-sizing: border-box; border-radius: var(--radius); }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.55 system-ui, "Segoe UI Variable Text", "Yu Gothic UI", "Meiryo", sans-serif;
+         accent-color: var(--text); -webkit-font-smoothing: antialiased;
+         height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* controls */
+  button, select { font: inherit; color: var(--text); background: var(--panel);
+                   border: 1px solid var(--line); padding: 8px 14px; cursor: pointer; font-weight: 500;
+                   transition: border-color .12s, background-color .12s, opacity .12s; }
+  button:hover:not(:disabled) { border-color: var(--text); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  button.primary { background: var(--text); border-color: var(--text); color: var(--panel); }
+  button.primary:hover:not(:disabled) { opacity: .88; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text], input[type=search] { font: inherit; min-width: 0; padding: 8px 12px;
+                                          border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .switch { margin-left: auto; align-self: center; display: inline-flex;
+            cursor: pointer; user-select: none; position: relative; }       /* right end of the tab bar */
+  .switch input { position: absolute; opacity: 0; pointer-events: none; }
+  .switch .track { width: 38px; height: 20px; border: 1px solid var(--text); background: var(--panel); position: relative; }
+  .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: var(--text); }
+  .switch input:checked + .track { background: var(--text); }
+  .switch input:checked + .track::after { background: var(--panel); transform: translateX(18px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--text); outline-offset: 2px; }
+  /* tabs: 検索 / ボード (the board is a page inside this window) */
+  #tabs { flex: none; display: flex; gap: 10px; align-items: center; padding: 7px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  /* the tabs are drawn like the dark-mode switch: 38x20, the button itself is the little screen */
+  #tabs button[role="tab"] { position: relative; width: 38px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+                             background: var(--panel); border: 1px solid var(--text); color: var(--muted); }       /* the same frame as the switch's track: 1px, same colour */
+  #tabs button[role="tab"] svg { width: 100%; height: 100%; display: block; fill: currentColor; stroke: currentColor; }
+  #tabs button[role="tab"]:hover:not([aria-selected="true"]) { background: var(--bg); color: var(--text); }
+  #tabs button[role="tab"][aria-selected="true"] { background: var(--text); color: var(--panel); }                   /* the chosen one is filled, like the switch when it is on (the size does not change) */
+  #boardbadge { position: absolute; right: -8px; top: -9px; padding: 0 5px; font-size: 10px; line-height: 15px; background: var(--text); color: var(--panel); }
+  #searchview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #searchview[hidden] { display: none; }
+  #boardframe { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--bg); }
+  #boardframe[hidden] { display: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; font-size: 13px;
+          background: var(--panel); color: var(--text); border: 1px solid var(--line); cursor: pointer; }
+  .chip.manual { border-color: var(--text); }
+  .chip.est { border-style: dashed; border-color: var(--muted); color: var(--muted); }
+  .chip .x { opacity: .6; cursor: pointer; }
+  .chip .act { cursor: pointer; font-weight: 700; }
+
+  #offline { flex: none; padding: 10px 20px; background: var(--text); color: var(--panel); font-size: 13px; }
+
+  /* header */
+  header { flex: none; position: relative; z-index: 5; padding: 14px 20px; border-bottom: 1px solid var(--line);
+           background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(12px); }
+  #q { flex: 1 1 320px; padding: 10px 14px; }
+  #q:focus { outline: 2px solid var(--text); outline-offset: -1px; }
+  #crumbs { margin-top: 10px; }
+  #crumbpath { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 14px; }
+  #crumbpath .sep { color: var(--muted); margin: 0 4px; }
+  #crumbpath .crumb { padding: 2px 6px; border: 0; background: none; font-weight: 500; }
+  #crumbpath button.crumb { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
+  #crumbpath button.crumb:hover { text-decoration-color: var(--text); }
+  #crumbpath .crumb.cur { font-weight: 700; }
+  #crumbpath small { color: var(--muted); font-weight: 400; }
+  .pmenu { position: fixed; z-index: 30; min-width: 190px; max-width: 340px; max-height: calc(100vh - 16px); overflow-y: auto;
+           background: var(--panel); border: 1px solid var(--text); box-shadow: var(--shadow); padding: 4px; scrollbar-width: thin; }
+  .pitem { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; padding: 6px 10px;
+           background: none; font-weight: 400; font-size: 14px; }
+  .pitem .pl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pitem small { opacity: .65; }
+  .pitem .pa { width: 10px; text-align: right; }
+  .pitem.cur .pl { font-weight: 700; }
+  .pitem:hover, .pitem.hot { background: var(--text); color: var(--panel); }
+  #review { margin-top: 10px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--text); }
+  #review .row { margin-top: 6px; }
+  #rauto { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  #rth { width: 160px; }
+
+  /* layout */
+  /* the tag column and the picture column scroll separately; the page itself does not */
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; }
+  aside { font-size: 13px; padding: 20px 10px 64px 20px; overflow-y: auto; scrollbar-width: thin; }
+  #results { padding: 20px 20px 20px 10px; overflow-y: auto; scrollbar-width: thin; }
+  aside h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  aside .list { display: flex; flex-wrap: wrap; gap: 5px; }
+  aside .list .chip { font-size: 12px; }
+  #f-manual .chip { user-select: none; -webkit-user-select: none; }
+  #f-manual .chip.lift { position: fixed; z-index: 20; margin: 0; pointer-events: none; cursor: grabbing;
+                         box-shadow: var(--shadow); }
+  .chip-ph { border: 1px dashed var(--muted); }          /* keeps the dragged tag's place in the list */
+  .status { color: var(--muted); margin: 0 0 10px; font-size: 13px; }
+  .more { display: block; margin: 20px auto; }
+  #welcome { max-width: 420px; margin: 70px auto; text-align: center; }
+  #welcome h3 { margin: 0 0 8px; font-size: 18px; }
+  #welcome p { margin: 0 0 18px; color: var(--muted); }
+  #totop { position: fixed; right: 28px; bottom: 20px; z-index: 6; width: 44px; height: 44px; padding: 0;
+           display: flex; align-items: center; justify-content: center;
+           background: var(--text); border-color: var(--text); color: var(--panel); box-shadow: var(--shadow); }
+  #totop svg { width: 22px; height: 22px; }
+
+  /* thumbnails */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .card { position: relative; background: var(--panel); border: 1px solid var(--line); overflow: hidden;
+          cursor: pointer; aspect-ratio: 1 / 1; }
+  .card:hover { border-color: var(--text); box-shadow: 0 6px 18px rgba(0,0,0,.14); }
+  .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .card:hover img { transform: scale(1.02); }
+  .card .prob { position: absolute; left: 6px; top: 6px; padding: 1px 8px; font-size: 12px;
+                background: #fff; color: #111; }                          /* top left, light: apart from the dark 拡大 button */
+  .card .prob.est { background: #d9d9d9; color: #111; }
+  .card .zoom { position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; padding: 2px 8px; font-size: 12px;
+                background: rgba(0,0,0,.6); color: #fff; border: 0; }
+  .card .mk { position: absolute; right: 6px; top: 6px; width: 30px; height: 30px; display: none;
+              align-items: center; justify-content: center; font-weight: 700; font-size: 17px;
+              background: var(--text); color: var(--panel); border: 1px solid var(--text); }
+  .card.add { outline: 4px solid var(--text); outline-offset: -4px; }       /* ○ = solid frame, filled mark */
+  .card.add .mk { display: flex; }
+  .card.rej img { opacity: .35; }                                          /* ✕ = faded, outlined mark */
+  .card.rej .mk { display: flex; background: var(--panel); color: var(--text); }
+
+  /* dialogs */
+  dialog { border: 1px solid var(--line); padding: 0; width: min(1100px, 96vw); max-height: 94vh;
+           background: var(--panel); color: var(--text); box-shadow: var(--shadow); overflow: hidden; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .close { position: absolute; right: 10px; top: 8px; z-index: 2; }
+  .dlg { display: grid; grid-template-columns: 1fr 320px; max-height: 94vh; }
+  .dlg .pic { background: var(--bg); display: flex; align-items: center; justify-content: center; min-height: 300px;
+              overflow: auto; }
+  .dlg .pic img { max-width: 100%; max-height: 92vh; object-fit: contain; }
+  .dlg .pic { position: relative; }
+  #dfull { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; padding: 0;
+           display: flex; align-items: center; justify-content: center;
+           background: var(--text); border-color: var(--text); color: var(--panel); }
+  #dfull svg { width: 18px; height: 18px; }
+  /* "widened" view: the picture fills the whole browser window (not the browser's own fullscreen mode) */
+  #dlg.wide { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border: 0; background: #000; }
+  #dlg.wide .dlg { grid-template-columns: 1fr; height: 100vh; max-height: none; }
+  #dlg.wide .side, #dlg.wide .close { display: none; }
+  #dlg.wide .pic { height: 100vh; background: #000; }
+  #dlg.wide .pic img { max-width: 100vw; max-height: 100vh; }
+  #dlg.wide #dfull { background: #fff; border-color: #fff; color: #111; }
+  #dlg.wide .pic { cursor: grab; user-select: none; touch-action: none; }
+  #dlg.wide .pic.dragging { cursor: grabbing; }
+  #dimg { -webkit-user-drag: none; }
+  #dtools { display: none; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2;
+            align-items: center; gap: 8px; padding: 6px 10px; font-size: 13px; color: #fff;
+            background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.3); }
+  #dlg.wide #dtools { display: flex; }
+  #dtools button { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center;
+                   background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); }
+  #dtools button:hover:not(:disabled) { border-color: #fff; }
+  #dtools button.txt { width: auto; padding: 0 10px; font-size: 13px; }
+  #dtools svg { width: 18px; height: 18px; }
+  #dtools input[type=range] { width: 140px; accent-color: #fff; }
+  #dtools .val { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+  .dlg .side { padding: 52px 18px 18px; overflow: auto; max-height: 94vh; font-size: 13px; }
+  .dlg h4 { margin: 14px 0 6px; font-size: 12px; color: var(--muted); }
+  .dlg .name { word-break: break-all; color: var(--muted); margin-bottom: 8px; }
+  .dlg .chips { margin-top: 0; }
+  .dlg input { width: 100%; margin-top: 6px; padding: 6px 10px; }
+  .dlg .chip.manual .lab { cursor: pointer; text-decoration: underline dotted; }
+  #rdlg { width: min(780px, 96vw); }
+  .rbox { padding: 22px 22px 18px; }
+  .rbox h3 { margin: 0 0 12px; font-size: 16px; }
+  .rbox h4 { margin: 18px 0 8px; font-size: 12px; color: var(--muted); }
+  .rbox .row + .row { margin-top: 8px; }
+  .rbox input { flex: 1 1 240px; }
+  .rrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0;
+          border-bottom: 1px solid var(--line); }
+  .rrow .meta { min-width: 0; word-break: break-all; }
+  .rrow .acts { display: flex; gap: 8px; flex: none; }
+  /* the one place that uses colour: a button that destroys data */
+  button.danger { color: var(--danger); border-color: var(--danger); }
+  button.danger:hover:not(:disabled) { background: var(--danger); color: #fff; border-color: var(--danger); }
+  button.danger.solid { background: var(--danger); color: #fff; }
+  /* confirmation dialog: says what will happen before anything does */
+  #cdlg { width: min(480px, 92vw); }
+  .cbox { padding: 22px 22px 18px; }
+  .cbox h3 { margin: 0 0 8px; font-size: 16px; }
+  .cbox h3.danger { color: var(--danger); }
+  #clead { margin: 0 0 14px; }
+  .csec { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); background: var(--bg); }
+  .csec h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+  .csec ul { margin: 0; padding-left: 1.3em; }
+  .csec li { margin: 2px 0; }
+  .csec.danger { border-color: var(--danger); }
+  .csec.danger h4 { color: var(--danger); }
+  .cnote { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+  .ccheck { display: flex; gap: 8px; align-items: center; margin: 0 0 4px; cursor: pointer; font-size: 14px; }
+  .cbtns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .rrow .path { color: var(--muted); font-size: 12px; }
+  .rrow .ng { font-size: 12px; font-weight: 700; }
+  #rjob { margin-top: 14px; display: flex; gap: 10px; align-items: center; }
+  #rjob progress { flex: 0 0 200px; }
+
+  @media (max-width: 760px) {
+    main { grid-template-columns: 1fr; }
+    aside { display: none; }
+    .dlg { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div id="offline" hidden>検索サーバーが止まっています。デスクトップの「資料検索」から起動し直して、このページを再読み込みしてください。</div>
+<nav id="tabs" role="tablist">
+  <button role="tab" id="tabsearch" aria-selected="true" title="検索" aria-label="検索">
+    <svg viewBox="0 0 38 20" aria-hidden="true"><circle cx="21" cy="8" r="5.2" fill="none" stroke-width="1.9"/><path d="M17.2 11.8 L12.6 16.4" fill="none" stroke-width="2.2" stroke-linecap="round"/></svg>
+  </button>
+  <button role="tab" id="tabboard" aria-selected="false" title="ボード" aria-label="ボード">
+    <svg viewBox="0 0 38 20" aria-hidden="true"><g stroke="none"><circle cx="9" cy="5" r="2.1"/><circle cx="29" cy="5" r="2.1"/><circle cx="19" cy="10" r="2.1"/><circle cx="9" cy="15" r="2.1"/><circle cx="29" cy="15" r="2.1"/></g></svg>
+    <span id="boardbadge" hidden></span>
+  </button>
+  <label class="switch" title="ダークモード">
+    <input type="checkbox" id="dark" role="switch" aria-label="ダークモード"><span class="track"></span>
+  </label>
+</nav>
+<div id="searchview">
+<header>
+  <div class="row">
+    <input id="q" type="search" placeholder="例: タグの名前 / 形容詞 / 名詞" autocomplete="off" autofocus>
+    <button class="primary" id="go">検索</button>
+    <button id="source" aria-haspopup="menu" aria-expanded="false" hidden>場所: すべて ▾</button>
+    <button id="rootsbtn">フォルダ管理</button>
+  </div>
+  <div id="crumbs" hidden>
+    <div id="crumbpath"></div>
+  </div>
+  <div class="chips" id="interp"></div>
+  <div id="review" hidden>
+    <div id="rtext"></div>
+    <div class="row">
+      <button id="rallok">すべて ○</button>
+      <button id="rrestng">未選択をすべて ✕</button>
+      <button id="rclear">すべて解除</button>
+      <button class="primary" id="rcommit">確定して、もう一度探す</button>
+      <button id="rexit">終了</button>
+      <label id="rposelabel" style="display:inline-flex;gap:6px;align-items:center;cursor:pointer" title="体の骨格（ポーズ）も手がかりにして、学習します。ポーズのタグを作るときに使います。キャラクターや服のタグでは、オフのほうが正確です。">
+        <input type="checkbox" id="rpose"><span>ポーズも見る</span></label>
+      <span class="hint" id="rposehint"></span>
+      <span class="hint" id="rcount"></span>
+    </div>
+    <div class="row" id="rauto">
+      <b>自動で付ける</b>
+      <span>確信度</span>
+      <input type="range" id="rth" min="20" max="99" value="95">
+      <b id="rthv">95%</b>
+      <span class="hint" id="rn"></span>
+      <button id="rview">境界の画像を見る</button>
+      <button id="rapply">推定タグを付ける</button>
+      <button id="rclearauto">推定タグを消す</button>
+    </div>
+  </div>
+</header>
+<main>
+  <aside>
+    <div id="f-manual-wrap" hidden><h3>タグ</h3><div class="list" id="f-manual"></div></div>
+    <p class="hint" id="f-empty" hidden>タグを付けると、ここに一覧が出ます。画像をクリック → 「タグ」に名前を入力。</p>
+  </aside>
+  <section id="results">
+    <p class="status" id="status"></p>
+    <div class="grid" id="grid"></div>
+    <div id="welcome" hidden>
+      <h3>はじめに</h3>
+      <p>検索したい画像が入っているフォルダを、登録してください。</p>
+      <button class="primary" id="wopen">フォルダを追加</button>
+    </div>
+    <button class="more" id="more" hidden>もっと見る</button>
+  </section>
+</main>
+</div>
+<iframe id="boardframe" src="/board" title="ボード" hidden></iframe>
+
+
+<button id="totop" hidden title="上に戻る" aria-label="上に戻る">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+    <path d="M12 20V5M5.5 11.5 12 5l6.5 6.5"/>
+  </svg>
+</button>
+
+<dialog id="dlg">
+  <button class="close" id="dclose">閉じる ✕</button>
+  <div class="dlg">
+    <div class="pic">
+      <img id="dimg" alt="" draggable="false">
+      <button id="dfull" title="画面いっぱいに広げる" aria-label="画面いっぱいに広げる">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+        </svg>
+      </button>
+      <div id="dtools">
+        <button id="tflip" title="左右反転" aria-label="左右反転">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true">
+            <path d="M12 3v18"/><path d="M9 7 3 17h6V7zM15 7l6 10h-6V7z"/>
+          </svg>
+        </button>
+        <button id="tleft" title="左に90°回転" aria-label="左に90°回転">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true">
+            <path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>
+          </svg>
+        </button>
+        <button id="tright" title="右に90°回転" aria-label="右に90°回転">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true">
+            <path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/>
+          </svg>
+        </button>
+        <input type="range" id="tang" min="-180" max="180" value="0" title="角度" aria-label="角度">
+        <span class="val" id="tangv">0°</span>
+        <span class="val" id="tzoom">100%</span>
+        <button id="treset" class="txt" title="拡大・角度・反転を元に戻す（画像をダブルクリックでも戻ります）">リセット</button>
+      </div>
+    </div>
+    <div class="side">
+      <div class="name" id="dname"></div>
+      <div class="row">
+        <button id="dsimilar">この画像に似た画像を探す</button>
+        <button id="dopen">フォルダの場所を開く</button>
+        <button id="dboard" title="別ウィンドウのボードに、この画像を貼ります">ボードに貼る</button>
+      </div>
+      <h4>タグ</h4>
+      <div class="chips" id="dmanual"></div>
+      <input id="dadd" type="text" placeholder="タグを追加して Enter">
+      <div id="dest-wrap" hidden>
+        <h4>推定タグ（自動で付いたもの。✓で確定 / ✕で外す）</h4>
+        <div class="chips" id="dest"></div>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="rdlg">
+  <button class="close" id="rclose">閉じる ✕</button>
+  <div class="rbox">
+    <h3>検索するフォルダ</h3>
+    <div id="rlist"></div>
+    <h4>フォルダを追加</h4>
+    <div class="row">
+      <input id="rpath" type="text" placeholder="フォルダのパス（例: D:\資料）">
+      <button id="rpick">選ぶ…</button>
+    </div>
+    <div class="row">
+      <input id="rname" type="text" placeholder="表示名（空欄ならフォルダ名）">
+      <button class="primary" id="radd">追加して取り込む</button>
+    </div>
+    <div class="row">
+      <button id="rrefresh">登録済みフォルダの新しい画像を取り込む</button>
+    </div>
+    <div id="rjob" hidden><progress id="rprog" max="100" value="0"></progress><span id="rjobtext"></span></div>
+    <p class="hint" id="rmsg"></p>
+  </div>
+</dialog>
+
+<dialog id="cdlg">
+  <div class="cbox">
+    <h3 id="ctitle"></h3>
+    <p id="clead"></p>
+    <div id="csections"></div>
+    <p id="cnote" class="cnote" hidden></p>
+    <label id="ccheckrow" class="ccheck" hidden><input type="checkbox" id="ccheck"><span id="cchecktext"></span></label>
+    <div class="cbtns">
+      <button id="ccancel">キャンセル</button>
+      <button id="cok"></button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const LIMIT = 60;
+const state = { q: "", tags: [], source: "", folder: "", off: [], offset: 0, cur: null, similar: null, review: null };
+let reqId = 0;   // lets a newer request cancel the display of an older one
+let VER = "";    // version of the image list (from the server). Part of every thumbnail / image URL so cached pictures never go stale
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* GET when no body is given, otherwise POST JSON. Throws Error(message) on failure. */
+async function call(path, body) {
+  const init = body === undefined ? undefined
+    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, init);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.status);
+  return data;
+}
+const post = (path, body = {}) => call(path, body);
+const scope = () => `source=${encodeURIComponent(state.source)}&folder=${encodeURIComponent(state.folder)}`;
+const tagParam = () => encodeURIComponent(state.review.tag);
+
+/* ---------- thumbnails and search ---------- */
+function addCards(items) {
+  for (const it of items) {
+    const c = document.createElement("div");
+    c.className = "card";
+    c.dataset.id = it.id;
+    c.innerHTML = `<img loading="lazy" src="/thumb/${it.id}?v=${VER}" alt=""><span class="mk"></span>`;
+    if (state.review) {
+      if (it.prob != null || it.est) {
+        const pb = document.createElement("span");
+        pb.className = "prob" + (it.est ? " est" : "");
+        pb.textContent = (it.est ? "推定 " : "") + (it.prob != null ? Math.round(it.prob * 100) + "%" : "");
+        c.appendChild(pb);
+      }
+      const z = document.createElement("button");
+      z.className = "zoom"; z.textContent = "拡大";
+      z.onclick = e => { e.stopPropagation(); openDlg(it.id); };
+      c.appendChild(z);
+      c.onclick = () => {
+        const cur = state.review.marks[it.id] || 0;       // none -> ○ -> ✕ -> none
+        setMark(c, cur === 0 ? 1 : cur === 1 ? -1 : 0);
+        updateReviewCount();
+      };
+    } else {
+      c.onclick = () => openDlg(it.id);
+    }
+    $("#grid").appendChild(c);
+  }
+}
+
+let moreBusy = false;      // a "next page" request is running (the scroll must not start a second one)
+async function search(reset = true) {
+  if (state.review) return loadReview();
+  if (!reset && moreBusy) return;
+  const my = ++reqId;
+  if (reset) { state.offset = 0; $("#grid").innerHTML = ""; $("#results").scrollTop = 0; }
+  else moreBusy = true;
+  $("#status").textContent = "検索中…";
+  try {
+    let d;
+    try {
+      d = state.similar != null
+        ? await call(`/api/similar/${state.similar}?${scope()}&offset=${state.offset}&limit=${LIMIT}`)
+        : await call("/api/search?" + new URLSearchParams({
+            q: state.q, tags: state.tags.join(","), source: state.source, folder: state.folder,
+            off: state.off.join(","), offset: state.offset, limit: LIMIT }));
+    } catch (e) { $("#status").textContent = "検索に失敗しました"; return; }
+    if (my !== reqId) return;
+    VER = d.ver;
+    addCards(d.items);
+    state.offset += d.items.length;
+    $("#status").textContent = `${d.total} 件` +
+      (state.similar != null ? "（選んだ画像に似ている順）" : d.clip_text ? `（雰囲気検索: 「${d.clip_text}」）` : "");
+    $("#more").hidden = state.offset >= d.total;
+    if (reset) renderInterp(d.interpreted || []);
+  } finally { if (!reset) moreBusy = false; }
+  loadMoreIfNeeded();
+}
+
+/* The next page loads by itself when the end of the list comes near; the "もっと見る" button stays as a fallback. */
+function loadMoreIfNeeded() {
+  const more = $("#more");
+  if (state.review || more.hidden || moreBusy) return;
+  const m = more.getBoundingClientRect(), r = $("#results").getBoundingClientRect();
+  if (r.height > 0 && m.top < r.bottom + 400) search(false);      // (height 0: the page is not laid out yet, for example in a hidden tab)
+}
+
+function renderInterp(list) {
+  const el = $("#interp");
+  el.innerHTML = "";
+  const chip = (html, cls, onclick, title) => {
+    const b = document.createElement("button");
+    b.className = "chip " + cls; b.innerHTML = html; b.onclick = onclick;
+    if (title) b.title = title;
+    el.appendChild(b);
+  };
+  if (state.similar != null)
+    chip(`似た画像の検索中 <span class="x">✕ 解除</span>`, "", () => { state.similar = null; search(); });
+  for (const t of state.tags)
+    chip(`タグ: ${esc(t)} <span class="x">✕</span>`, "", () => { state.tags = state.tags.filter(x => x !== t); search(); });
+  for (const it of list)
+    chip(`${esc(it.label)} (${it.count}) <span class="x">✕</span>`, it.kind === "manual" ? "manual" : "",
+         () => { state.off.push(it.key); search(); }, "クリックでこの解釈を外す");
+}
+
+function doSearch() {
+  state.q = $("#q").value; state.off = []; state.similar = null;
+  if (state.review) { state.review = null; $("#review").hidden = true; }
+  search();
+}
+
+/* ---------- learn from examples (candidate review) ---------- */
+async function startReview(tag) {
+  if ($("#dlg").open) $("#dlg").close();
+  state.review = { tag, marks: {}, th: 0.95, view: "top", pose: false };
+  $("#rpose").checked = false;
+  state.similar = null;
+  $("#rth").value = 95; $("#rthv").textContent = "95%";
+  $("#interp").innerHTML = "";
+  await loadReview();
+}
+
+async function loadReview() {
+  const my = ++reqId, r = state.review;
+  $("#grid").innerHTML = ""; $("#more").hidden = true; $("#results").scrollTop = 0;
+  $("#status").textContent = "学習中…";
+  let d;
+  try { d = await call(`/api/suggest?tag=${tagParam()}&${scope()}&limit=${LIMIT}&threshold=${r.th}&view=${r.view}${poseP()}`); }
+  catch (e) { $("#status").textContent = "候補を出せませんでした"; return; }
+  if (my !== reqId) return;
+  r.marks = {};
+  $("#review").hidden = false;
+  const how = d.mode === "classifier" ? "見本から学習した分類器" : "見本1〜2枚との似ている順（見本が3枚以上になると学習に切り替わります）";
+  $("#rtext").innerHTML = `<b>「${esc(r.tag)}」の候補</b>　見本 ${d.n_pos}枚` +
+    (d.n_neg ? ` / 「違う」${d.n_neg}枚` : "") + `　— ${how}`;
+  VER = d.ver;
+  addCards(d.items);
+  $("#status").textContent = r.view === "border"
+    ? `確信度 ${Math.round(r.th * 100)}% のすぐ上の画像を ${d.items.length} 件表示中（確信度が低い順）`
+    : `候補 ${d.items.length} 件（未判定の画像 ${d.total} 枚から）`;
+  showEstimateInfo(d);
+  updateReviewCount();
+}
+
+const poseP = () => (state.review && state.review.pose ? "&pose=1" : "");
+function showEstimateInfo(d) {
+  const ok = d.mode === "classifier";
+  $("#rpose").disabled = !d.pose_n;
+  $("#rposehint").textContent = d.pose_n ? "" : "ポーズ未解析（「新しい画像を取り込む」で解析します）";
+  $("#rn").textContent = ok
+    ? `確信度 ${Math.round(state.review.th * 100)}% 以上: ${d.n_above} 枚 ／ 推定タグ付き: ${d.n_est} 枚`
+    : "自動で付けるには、見本が3枚以上必要です";
+  ["#rth", "#rview", "#rapply"].forEach(s => $(s).disabled = !ok);
+  $("#rclearauto").disabled = !d.n_est;
+  $("#rview").textContent = state.review.view === "border" ? "上位の候補に戻る" : "境界の画像を見る";
+}
+
+/* marks: id -> 1 (○ tag it) or -1 (✕ not this) */
+function setMark(card, v) {
+  const m = state.review.marks;
+  if (v === 0) delete m[card.dataset.id]; else m[card.dataset.id] = v;
+  card.className = "card" + (v === 1 ? " add" : v === -1 ? " rej" : "");
+  card.querySelector(".mk").textContent = v === 1 ? "○" : v === -1 ? "✕" : "";
+}
+
+function bulkMark(how) {
+  document.querySelectorAll("#grid .card").forEach(c => {
+    const cur = state.review.marks[c.dataset.id] || 0;
+    if (how === "all-ok") setMark(c, 1);
+    else if (how === "rest-ng" && cur === 0) setMark(c, -1);
+    else if (how === "clear") setMark(c, 0);
+  });
+  updateReviewCount();
+}
+
+function updateReviewCount() {
+  const m = state.review ? Object.values(state.review.marks) : [];
+  $("#rcount").textContent = `○ ${m.filter(x => x === 1).length} 枚 / ✕ ${m.filter(x => x === -1).length} 枚`;
+}
+
+async function commitMarks() {
+  const r = state.review, ids = v => Object.keys(r.marks).filter(k => r.marks[k] === v).map(Number);
+  const add = ids(1), reject = ids(-1);
+  if (add.length || reject.length) { await post("/api/review", { tag: r.tag, add, reject }); loadFacets(); }
+  r.marks = {};
+}
+
+let thTimer = null;
+$("#rth").oninput = () => {
+  const r = state.review; if (!r) return;
+  r.th = Number($("#rth").value) / 100;
+  $("#rthv").textContent = $("#rth").value + "%";
+  clearTimeout(thTimer);
+  thTimer = setTimeout(async () => {
+    const d = await call(`/api/autotag/count?tag=${tagParam()}&threshold=${r.th}&${scope()}${poseP()}`);
+    if (state.review === r) showEstimateInfo(d);
+  }, 250);
+};
+$("#rpose").onchange = async () => {
+  const r = state.review; if (!r) return;
+  await commitMarks();
+  r.pose = $("#rpose").checked;
+  await loadReview();
+};
+
+$("#rallok").onclick = () => bulkMark("all-ok");
+$("#rrestng").onclick = () => bulkMark("rest-ng");
+$("#rclear").onclick = () => bulkMark("clear");
+$("#rcommit").onclick = async () => { if (state.review) { await commitMarks(); await loadReview(); } };
+$("#rexit").onclick = () => { state.review = null; $("#review").hidden = true; loadFacets(); search(); };
+$("#rview").onclick = async () => {
+  const r = state.review; if (!r) return;
+  await commitMarks();
+  r.view = r.view === "border" ? "top" : "border";
+  await loadReview();
+};
+$("#rapply").onclick = async () => {
+  const r = state.review; if (!r) return;
+  await commitMarks();
+  const c = await call(`/api/autotag/count?tag=${tagParam()}&threshold=${r.th}&${scope()}${poseP()}`);
+  const where = (state.source || "すべての場所") + (state.folder ? ` / ${state.folder}` : "");
+  if (!(await askConfirm({
+    title: `「${r.tag}」の推定タグを、付ける`,
+    lead: `${esc(where)} の中の、確信度 <b>${Math.round(r.th * 100)}%</b> 以上の <b>${c.n_above}</b> 枚に、推定タグを付けます。`,
+    sections: [
+      { head: "起きること", items: ["確定したタグとは別扱いで付きます（間違いも含まれます）", "拡大表示から「✓確定」「✕外す」ができます", "前回付けた推定タグは、この範囲の分が入れ替わります"] },
+      { head: "変わらないもの", items: ["確定したタグ", "元の画像ファイル"] },
+    ],
+    okLabel: "推定タグを付ける",
+  }))) return;
+  const res = await post("/api/autotag", { tag: r.tag, threshold: r.th, source: state.source, folder: state.folder, pose: r.pose ? 1 : 0 });
+  loadFacets();
+  await loadReview();
+  $("#status").textContent = `推定タグを ${res.n} 枚に付けました（合計 ${res.n_est} 枚）。` + $("#status").textContent;
+};
+$("#rclearauto").onclick = async () => {
+  const r = state.review; if (!r) return;
+  if (!(await askConfirm({
+    title: `「${r.tag}」の推定タグを、消す`,
+    lead: `「${esc(r.tag)}」の推定タグを、<b>すべての範囲で</b>消します。`,
+    sections: [
+      { head: "消えるもの", items: ["このタグの推定タグ（全フォルダ分）"] },
+      { head: "消えないもの", items: ["確定したタグ", "✕を付けた印（「このタグではない」の記録）", "元の画像ファイル"] },
+    ],
+    okLabel: "推定タグを消す",
+  }))) return;
+  await commitMarks();
+  await post("/api/autotag/clear", { tag: r.tag });
+  loadFacets();
+  await loadReview();
+};
+
+/* ---------- places, folders and the tag list on the left ---------- */
+/* Folder navigation: a path (place › folder › subfolder) you can click to go back up, and the subfolders of the
+   current folder as chips to go down. Searching a folder includes everything below it. */
+let folderList = [], sourceList = [];       // from /api/facets: [{path, count, depth}] of the chosen place, and [{name, count}] of all places
+function goFolder(path) { state.folder = path; renderCrumbs(); search(); }
+function renderCrumbs() {
+  const box = $("#crumbs");
+  if (!state.source) { box.hidden = true; return; }
+  const parts = state.folder ? state.folder.split("\\") : [];
+  const count = p => (folderList.find(a => a.path === p) || {}).count;
+  const path = $("#crumbpath"); path.innerHTML = "";
+  const crumb = (label, target, current, n) => {
+    const el = document.createElement(current ? "span" : "button");
+    el.className = "crumb" + (current ? " cur" : "");
+    el.textContent = label;
+    if (n != null) { const s = document.createElement("small"); s.textContent = ` ${n}`; el.appendChild(s); }
+    if (!current) el.onclick = () => goFolder(target);
+    path.appendChild(el);
+  };
+  const sep = () => { const s = document.createElement("span"); s.className = "sep"; s.textContent = "›"; path.appendChild(s); };
+  const total = (sourceList.find(s => s.name === state.source) || {}).count;
+  crumb(state.source, "", parts.length === 0, parts.length === 0 ? total : null);
+  parts.forEach((name, i) => {
+    sep();
+    const p = parts.slice(0, i + 1).join("\\");
+    crumb(name, p, i === parts.length - 1, i === parts.length - 1 ? count(p) : null);
+  });
+  box.hidden = false;
+}
+
+/* The place menu: pick a place, and where a folder has subfolders a cascading menu opens beside it (like the old Windows
+   start menu). Each level is its own fixed-position panel, so a long list can scroll without clipping the next level. */
+let trees = {}, menuPanels = [];
+const kidsOf = (s, parent) => {
+  const depth = parent ? parent.split("\\").length : 0;
+  return (trees[s] || []).filter(a => a.depth === depth && (!parent || a.path.startsWith(parent + "\\")));
+};
+function closeDeeper(level) { while (menuPanels.length > level + 1) menuPanels.pop().remove(); }
+function closeMenu() { closeDeeper(-1); $("#source").setAttribute("aria-expanded", "false"); }
+async function pickPlace(source, folder) {
+  closeMenu();
+  state.source = source; state.folder = folder;
+  await loadFacets(); search();
+}
+function menuRows(level, parent) {         // parent: null = the list of places, else {source, path}
+  if (!parent) return [{ label: "場所: すべて", source: "", folder: "", cur: !state.source }].concat(
+    sourceList.map(s => ({ label: s.name, count: s.count, source: s.name, folder: "", has: kidsOf(s.name, "").length > 0,
+                           cur: state.source === s.name && !state.folder })));
+  return kidsOf(parent.source, parent.path).map(a => ({
+    label: a.path.split("\\").pop(), count: a.count, source: parent.source, folder: a.path,
+    has: kidsOf(parent.source, a.path).length > 0, cur: state.source === parent.source && state.folder === a.path }));
+}
+function openPanel(level, parent, anchor) {
+  closeDeeper(level - 1);
+  const panel = document.createElement("div"); panel.className = "pmenu"; panel.setAttribute("role", "menu");
+  menuRows(level, parent).forEach(r => {
+    const row = document.createElement("button");
+    row.className = "pitem" + (r.cur ? " cur" : "");
+    row.innerHTML = `<span class="pl">${esc(r.label)}</span>${r.count != null ? `<small>${r.count}</small>` : ""}<span class="pa">${r.has ? "▸" : ""}</span>`;
+    row.title = r.label;
+    row.onmouseenter = () => {
+      closeDeeper(level);
+      panel.querySelectorAll(".pitem.hot").forEach(x => x.classList.remove("hot"));
+      if (r.has) { row.classList.add("hot"); openPanel(level + 1, { source: r.source, path: r.folder }, row.getBoundingClientRect()); }
+    };
+    row.onclick = () => pickPlace(r.source, r.folder);
+    panel.appendChild(row);
+  });
+  document.body.appendChild(panel); menuPanels[level] = panel;
+  const w = panel.offsetWidth, h = panel.offsetHeight;
+  let left, top;
+  if (level === 0) { left = anchor.left; top = anchor.bottom + 4; }
+  else { left = anchor.right - 2; top = anchor.top - 5; if (left + w > innerWidth - 8) left = anchor.left - w + 2; }
+  panel.style.left = Math.max(8, Math.min(left, innerWidth - w - 8)) + "px";
+  panel.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + "px";
+}
+$("#source").onclick = () => {
+  if (menuPanels.length) { closeMenu(); return; }
+  $("#source").setAttribute("aria-expanded", "true");
+  openPanel(0, null, $("#source").getBoundingClientRect());
+};
+document.addEventListener("pointerdown", e => {
+  if (menuPanels.length && !e.target.closest(".pmenu, #source")) closeMenu();
+}, true);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && menuPanels.length) { e.stopPropagation(); e.preventDefault(); closeMenu(); }
+}, true);
+
+async function loadFacets() {
+  const f = await call("/api/facets?source=" + encodeURIComponent(state.source));
+  if (!state.source && f.sources.length === 1) {       // only one place: it is the place (the picker is hidden then)
+    state.source = f.sources[0].name;
+    return loadFacets();
+  }
+  folderList = f.folders; sourceList = f.sources; trees = f.trees || {};
+  renderCrumbs();
+
+  const source = $("#source"), cur = f.sources.find(a => a.name === state.source);
+  source.textContent = cur ? `${cur.name} (${cur.count}) ▾` : "場所: すべて ▾";
+  source.hidden = f.sources.length < 1;
+
+  $("#f-manual").innerHTML = f.manual.map(x =>
+    `<button class="chip manual" data-t="${esc(x.tag)}">${esc(x.tag)} <small>${x.count}${x.est ? ` +推定${x.est}` : ""}</small></button>`).join("");
+  $("#f-manual-wrap").hidden = f.manual.length === 0;
+  $("#f-empty").hidden = f.manual.length > 0;
+  document.querySelectorAll("#f-manual .chip").forEach(b => b.onclick = () => {
+    if (tagDragged) { tagDragged = false; return; }    // this click is the end of a drag, not a choice of the tag
+    addTag(b.dataset.t);
+  });
+  $("#welcome").hidden = f.sources.length > 0;       // nothing registered yet
+  return f;
+}
+
+function addTag(t) {
+  if (state.review) return;
+  if (!state.tags.includes(t)) state.tags.push(t);
+  search();
+}
+
+/* ---------- reorder the tags on the left: press and hold a tag, then drag it ---------- */
+const HOLD_MS = 400;        // how long to hold before the drag starts
+const HOLD_SLOP = 6;        // px the pointer may move while holding; more than this means it was a click or a scroll
+let tagDrag = null;         // the tag being held or dragged: {chip, pointerId, start, x, y, timer, active, ph, ox, oy, home, scroll}
+let tagDragged = false;     // true right after a drag, so the click that follows does not filter by that tag
+
+function beginTagDrag(d) {
+  const r = d.chip.getBoundingClientRect();
+  d.active = true; tagDragged = true;
+  d.ox = d.start.x - r.left; d.oy = d.start.y - r.top;
+  d.home = d.chip.nextElementSibling;
+  d.ph = document.createElement("span");                  // keeps the tag's place in the list while it is lifted
+  d.ph.className = "chip-ph"; d.ph.style.width = r.width + "px"; d.ph.style.height = r.height + "px";
+  d.chip.before(d.ph);
+  Object.assign(d.chip.style, { width: r.width + "px", height: r.height + "px" });
+  d.chip.classList.add("lift");
+  d.scroll = setInterval(() => autoScrollTagDrag(d), 30);
+  updateTagDrag(d);
+}
+
+function updateTagDrag(d) {
+  d.chip.style.left = (d.x - d.ox) + "px"; d.chip.style.top = (d.y - d.oy) + "px";
+  const list = d.ph.parentNode;
+  const others = [...list.children].filter(c => c !== d.chip && c !== d.ph);
+  // the tag goes after every tag that is before the pointer in reading order: a row above it, or to its left in the same row
+  let index = 0;
+  others.forEach((c, i) => {
+    const r = c.getBoundingClientRect();
+    if (d.y > r.bottom || (d.y >= r.top && d.x > r.left + r.width / 2)) index = i + 1;
+  });
+  const now = others.filter(c => c.compareDocumentPosition(d.ph) & Node.DOCUMENT_POSITION_FOLLOWING).length;
+  if (now !== index) list.insertBefore(d.ph, others[index] || null);
+}
+
+function autoScrollTagDrag(d) {                            // near the top/bottom edge of the column: scroll it
+  const a = document.querySelector("aside"), r = a.getBoundingClientRect(), edge = 40;
+  const dy = d.y < r.top + edge ? -10 : d.y > r.bottom - edge ? 10 : 0;
+  if (dy) { a.scrollTop += dy; updateTagDrag(d); }
+}
+
+function endTagDrag(d, keep) {                             // keep=true: leave the tag where it was dropped; false: put it back
+  clearTimeout(d.timer); clearInterval(d.scroll);
+  if (!d.active) return;
+  if (keep) d.ph.replaceWith(d.chip);
+  else { d.ph.remove(); d.home ? d.home.before(d.chip) : d.chip.parentNode.append(d.chip); }
+  d.chip.classList.remove("lift");
+  for (const k of ["left", "top", "width", "height"]) d.chip.style[k] = "";
+  if (keep) post("/api/tag_order", { tags: [...document.querySelectorAll("#f-manual .chip")].map(b => b.dataset.t) }).catch(() => {});
+}
+
+$("#f-manual").addEventListener("pointerdown", e => {
+  const chip = e.target.closest(".chip");
+  if (!chip || e.button !== 0 || tagDrag) return;
+  tagDragged = false;
+  const d = { chip, pointerId: e.pointerId, start: { x: e.clientX, y: e.clientY }, x: e.clientX, y: e.clientY, active: false };
+  d.timer = setTimeout(() => beginTagDrag(d), HOLD_MS);
+  tagDrag = d;
+});
+document.addEventListener("pointermove", e => {
+  const d = tagDrag;
+  if (!d || e.pointerId !== d.pointerId) return;
+  d.x = e.clientX; d.y = e.clientY;
+  if (d.active) { e.preventDefault(); updateTagDrag(d); }
+  else if (Math.hypot(d.x - d.start.x, d.y - d.start.y) > HOLD_SLOP) { clearTimeout(d.timer); tagDrag = null; }   // moved before the hold: no drag
+});
+const finishTagDrag = keep => e => {
+  const d = tagDrag;
+  if (!d || e.pointerId !== d.pointerId) return;
+  tagDrag = null; endTagDrag(d, keep);
+};
+document.addEventListener("pointerup", finishTagDrag(true));
+document.addEventListener("pointercancel", finishTagDrag(false));
+document.addEventListener("keydown", e => {               // Esc while dragging: put the tag back
+  if (e.key === "Escape" && tagDrag && tagDrag.active) { const d = tagDrag; tagDrag = null; endTagDrag(d, false); }
+}, true);
+
+
+/* ---------- image dialog ---------- */
+let dlgReq = 0;
+async function openDlg(id) {
+  const my = ++dlgReq;
+  state.cur = id;
+  const d = await call("/api/image/" + id);
+  if (my !== dlgReq) return;          // another picture was clicked while this one was loading: show only the latest
+  $("#dimg").src = `/img/${id}?v=${VER}`;
+  $("#dname").textContent = `${d.folder && d.folder !== "." ? d.folder + "\\" : ""}${d.name}`;
+  renderManual(d.manual);
+  renderEstimated(d.estimated);
+  $("#dadd").value = "";
+  if (!$("#dlg").open) { setWide(false); $("#dlg").showModal(); }
+}
+
+async function changeTag(path, tag) {
+  await post(path, { id: state.cur, tag });
+  loadFacets();
+  openDlg(state.cur);
+}
+
+function chipOf(cls, parts) {
+  const b = document.createElement("span");
+  b.className = "chip " + cls;
+  parts.forEach(([text, cls2, title, onclick]) => {
+    const s = document.createElement("span");
+    s.textContent = text; s.className = cls2;
+    if (title) s.title = title;
+    if (onclick) s.onclick = onclick;
+    b.appendChild(s);
+  });
+  return b;
+}
+
+function renderManual(tags) {
+  const box = $("#dmanual"); box.innerHTML = "";
+  tags.forEach(t => box.appendChild(chipOf("manual", [
+    [t, "lab", "クリック: このタグの見本から似た画像を探す", () => startReview(t)],
+    ["✕", "x", "この画像からタグを外す", () => changeTag("/api/manual/delete", t)],
+  ])));
+}
+
+function renderEstimated(list) {
+  const box = $("#dest"); box.innerHTML = "";
+  $("#dest-wrap").hidden = list.length === 0;
+  list.forEach(e => box.appendChild(chipOf("est", [
+    [`${e.tag} ${Math.round(e.prob * 100)}%`, ""],
+    ["✓", "act", "確定する（タグにする）", () => changeTag("/api/auto/confirm", e.tag)],
+    ["✕", "act", "外す（この画像は違うと記録）", () => changeTag("/api/auto/reject", e.tag)],
+  ])));
+}
+
+$("#dadd").addEventListener("keydown", e => {
+  const tag = e.target.value.trim();
+  if (e.key === "Enter" && !e.isComposing && tag) changeTag("/api/manual", tag);
+});
+$("#dsimilar").onclick = () => {
+  state.similar = state.cur; state.review = null; $("#review").hidden = true;
+  $("#dlg").close(); search();
+};
+/* widen the picture to the whole browser window and back (button, click on the picture, or Esc) */
+const ICON_EXPAND = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", ICON_SHRINK = "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5";
+function setWide(on) {
+  $("#dlg").classList.toggle("wide", on);
+  resetView();
+  const label = on ? "元の大きさに戻す" : "画面いっぱいに広げる";
+  $("#dfull").title = label; $("#dfull").setAttribute("aria-label", label);
+  $("#dfull path").setAttribute("d", on ? ICON_SHRINK : ICON_EXPAND);
+}
+$("#dfull").onclick = () => setWide(!$("#dlg").classList.contains("wide"));
+// Esc while widened: only go back to the normal size (the key itself is taken, so the dialog stays open)
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("#dlg").open && isWide()) { e.preventDefault(); setWide(false); }
+}, true);
+$("#dlg").addEventListener("cancel", e => { if (isWide()) { e.preventDefault(); setWide(false); } });
+$("#dlg").addEventListener("close", () => setWide(false));
+
+/* flip, zoom (mouse wheel, around the pointer), pan (drag) and rotate the picture while it is widened.
+   a = angle as seen on screen (clockwise, degrees); fx = -1 when mirrored left-right. */
+const view = { s: 1, tx: 0, ty: 0, fx: 1, a: 0 };
+const MIN_ZOOM = 0.2, MAX_ZOOM = 20;
+const isWide = () => $("#dlg").classList.contains("wide");
+
+function applyView() {
+  const img = $("#dimg");
+  img.style.transform = isWide()
+    ? `translate(${view.tx}px, ${view.ty}px) scaleX(${view.fx}) rotate(${view.fx * view.a}deg) scale(${view.s})` : "";
+  $("#tang").value = view.a;
+  $("#tangv").textContent = Math.round(view.a) + "°";
+  $("#tzoom").textContent = Math.round(view.s * 100) + "%";
+}
+function resetView() { Object.assign(view, { s: 1, tx: 0, ty: 0, fx: 1, a: 0 }); applyView(); }
+
+function setAngle(a) { view.a = ((a + 180) % 360 + 360) % 360 - 180; }
+function fitToWindow() {          // after a 90° turn: scale so the turned picture just fits the window
+  const img = $("#dimg"), r = view.a * Math.PI / 180, w = img.offsetWidth, h = img.offsetHeight;
+  const bw = Math.abs(w * Math.cos(r)) + Math.abs(h * Math.sin(r)), bh = Math.abs(w * Math.sin(r)) + Math.abs(h * Math.cos(r));
+  view.s = Math.min(innerWidth / bw, innerHeight / bh); view.tx = view.ty = 0;
+}
+function zoomAt(x, y, factor) {
+  const s = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.s * factor)), k = s / view.s;
+  const px = x - innerWidth / 2, py = y - innerHeight / 2;      // the picture is centred in the window
+  view.tx = px - k * (px - view.tx); view.ty = py - k * (py - view.ty); view.s = s;
+}
+
+$(".pic").addEventListener("wheel", e => {
+  if (!isWide() || e.target.closest("#dtools")) return;
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, Math.exp(-(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * 0.0015));
+  applyView();
+}, { passive: false });
+
+// drag anywhere on the black area or the picture to move it (not on the tool bar or the buttons)
+const onCanvas = e => !e.target.closest("#dtools, #dfull");
+let drag = null;
+$(".pic").addEventListener("pointerdown", e => {
+  if (!isWide() || e.button !== 0 || !onCanvas(e)) return;
+  e.preventDefault();                       // no browser image-drag / text selection
+  drag = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+  $(".pic").setPointerCapture(e.pointerId); $(".pic").classList.add("dragging");
+});
+$(".pic").addEventListener("pointermove", e => {
+  if (!drag) return;
+  view.tx = drag.tx + e.clientX - drag.x; view.ty = drag.ty + e.clientY - drag.y; applyView();
+});
+const endDrag = () => { drag = null; $(".pic").classList.remove("dragging"); };
+$(".pic").addEventListener("pointerup", endDrag);
+$(".pic").addEventListener("pointercancel", endDrag);
+$("#dimg").addEventListener("dragstart", e => e.preventDefault());
+$(".pic").addEventListener("dblclick", e => { if (isWide() && onCanvas(e)) resetView(); });
+
+// mirror what is on screen left-right: flip, and negate the angle so the picture's turn is mirrored with it
+$("#tflip").onclick = () => { view.fx = -view.fx; view.a = -view.a; applyView(); };
+$("#tleft").onclick = () => { setAngle(view.a - 90); fitToWindow(); applyView(); };
+$("#tright").onclick = () => { setAngle(view.a + 90); fitToWindow(); applyView(); };
+$("#tang").oninput = e => { setAngle(Number(e.target.value)); applyView(); };
+$("#treset").onclick = resetView;
+$("#dopen").onclick = async () => {
+  try { await post(`/api/image/${state.cur}/reveal`); } catch (e) { alert(e.message); }
+};
+/* The board is a tab: /board lives in an iframe in this window. This page only drops the image's path into an inbox in
+   localStorage; the board picks it up (right away, or when its tab is shown). */
+let waiting = 0;                       // pasted while the search tab was showing
+function showTab(name) {
+  const board = name === "board";
+  $("#searchview").hidden = board; $("#boardframe").hidden = !board;
+  $("#tabsearch").setAttribute("aria-selected", String(!board)); $("#tabboard").setAttribute("aria-selected", String(board));
+  if (board) {
+    waiting = 0; $("#boardbadge").hidden = true; $("#boardframe").focus();
+    try { $("#boardframe").contentWindow.takeInbox(); } catch (e) {}   // pictures pasted while hidden (no resize comes if the size did not change)
+  }
+  else if (!$("#dlg").open) $("#q").focus();
+  syncTopButton();
+}
+$("#tabsearch").onclick = () => showTab("search");
+$("#tabboard").onclick = () => showTab("board");
+$("#dboard").onclick = async () => {
+  try {
+    const d = await call("/api/image/" + state.cur);
+    if (!d.path) throw new Error("old server");      // the server was not restarted after an update
+    const inbox = JSON.parse(localStorage.getItem("board_inbox") || "[]");
+    inbox.push(d.path);
+    localStorage.setItem("board_inbox", JSON.stringify(inbox));
+  } catch (e) { alert("ボードに渡せませんでした。アプリを一度終了して、起動し直してください。"); return; }
+  waiting++; $("#boardbadge").textContent = "+" + waiting; $("#boardbadge").hidden = false;   // stay here: more can be pasted
+  const b = $("#dboard"); b.textContent = "貼りました"; setTimeout(() => { b.textContent = "ボードに貼る"; }, 1400);
+};
+$("#dclose").onclick = () => $("#dlg").close();
+$("#dlg").addEventListener("click", e => { if (e.target === $("#dlg")) $("#dlg").close(); });
+
+/* ---------- folder management ---------- */
+let jobTimer = null, jobWasRunning = false;
+const say = msg => { $("#rmsg").textContent = msg; };
+
+function applyJob(j) {
+  jobWasRunning = jobWasRunning || j.running;
+  $("#rjob").hidden = !j.running;
+  ["#radd", "#rrefresh", "#rpick"].forEach(s => $(s).disabled = j.running);
+  document.querySelectorAll("#rlist button").forEach(b => b.disabled = j.running);
+  if (j.running) {
+    const bar = $("#rprog");
+    if (j.total) { bar.max = j.total; bar.value = j.done; } else { bar.removeAttribute("value"); }
+    $("#rjobtext").textContent = `${j.phase}${j.total ? `  ${j.done} / ${j.total}` : ""}`;
+  }
+}
+
+async function renderRoots() {
+  const d = await call("/api/roots");
+  const box = $("#rlist"); box.innerHTML = "";
+  if (!d.roots.length) box.innerHTML = `<p class="hint">登録されたフォルダはありません。</p>`;
+  for (const r of d.roots) {
+    const row = document.createElement("div"); row.className = "rrow";
+    row.innerHTML = `<div class="meta"><b>${esc(r.name)}</b> <span class="hint">${r.count} 枚</span>` +
+      (r.exists ? "" : ` <span class="ng">フォルダが見つかりません</span>`) + `<div class="path">${esc(r.path)}</div></div>`;
+    const acts = document.createElement("div"); acts.className = "acts";
+    const detach = document.createElement("button"); detach.textContent = "検索から外す";
+    detach.onclick = () => removeRoot(r, false);
+    const purge = document.createElement("button"); purge.textContent = "登録解除"; purge.className = "danger";
+    purge.onclick = () => removeRoot(r, true);
+    acts.append(detach, purge); row.appendChild(acts); box.appendChild(row);
+  }
+  applyJob(d.job);
+  if (d.job.running) pollJob();
+}
+
+/* Our own confirmation dialog. Resolves true (the action button) or false (Cancel / Esc). The focus starts on Cancel,
+   so pressing Enter by reflex does nothing. o = {title, danger, lead, sections:[{head, items, danger}], note, check, okLabel, okClass} (text may contain <b>) */
+function askConfirm(o) {
+  return new Promise(resolve => {
+    const dlg = $("#cdlg"), ok = $("#cok"), chk = $("#ccheck");
+    $("#ctitle").textContent = o.title; $("#ctitle").className = o.danger ? "danger" : "";
+    $("#clead").innerHTML = o.lead;
+    $("#csections").innerHTML = o.sections.map(s =>
+      `<div class="csec${s.danger ? " danger" : ""}"><h4>${esc(s.head)}</h4><ul>${s.items.map(i => `<li>${i}</li>`).join("")}</ul></div>`).join("");
+    $("#cnote").hidden = !o.note; $("#cnote").textContent = o.note || "";
+    $("#ccheckrow").hidden = !o.check; $("#cchecktext").textContent = o.check || "";
+    chk.checked = false; chk.onchange = () => { ok.disabled = !chk.checked; };
+    ok.textContent = o.okLabel; ok.className = o.okClass || "primary"; ok.disabled = !!o.check;
+    let done = false;
+    const finish = v => { if (done) return; done = true; dlg.close(); resolve(v); };
+    ok.onclick = () => finish(true);
+    $("#ccancel").onclick = () => finish(false);
+    dlg.oncancel = () => { if (!done) { done = true; resolve(false); } };   // Esc: the browser closes the dialog itself; closing it here too would also close the dialog behind it
+    dlg.showModal(); $("#ccancel").focus();
+  });
+}
+
+/* what each button does, shown before anything happens */
+function removeConfirm(r, purge) {
+  const n = `<b>${r.count}</b>`;
+  if (!purge) return {
+    title: `「${r.name}」を、検索から外す`, lead: `${n}枚の画像を、検索の対象から外します。`,
+    sections: [
+      { head: "起きること", items: ["検索の対象から外れ、一覧に出なくなります", "画像の特徴と、推定タグが消えます（追加し直すと、特徴は作り直し、推定タグは付け直しになります）"] },
+      { head: "残るもの", items: ["元の画像ファイル（消えません）", "確定したタグと、✕を付けた印（「このタグではない」の記録）", "サムネイルの一時ファイル", "同じフォルダを追加し直すと、確定したタグと✕の印が元に戻ります"] },
+    ],
+    okLabel: "検索から外す",
+  };
+  return {
+    title: `「${r.name}」の登録を、解除する`, danger: true, lead: `${n}枚の画像について、検索のデータを、すべて消します。<b>元に戻せません。</b>`,
+    sections: [
+      { head: "消えるもの", danger: true, items: ["検索への登録と、画像の特徴", "このフォルダの画像に付けた、確定したタグ・推定タグ・✕の印（「このタグではない」の記録）", "サムネイルの一時ファイル"] },
+      { head: "消えないもの", items: ["元の画像ファイル（このPCのフォルダには、何も起きません）", "他のフォルダの画像に付けたタグ"] },
+    ],
+    note: "同じフォルダを追加し直しても、タグは戻りません。",
+    check: "元に戻せないことを理解しました", okLabel: "登録を解除する", okClass: "danger solid",
+  };
+}
+
+async function removeRoot(r, purge) {
+  if (!(await askConfirm(removeConfirm(r, purge)))) return;
+  try {
+    await post("/api/roots/remove", { name: r.name, purge });
+    say(purge ? `「${r.name}」の登録を解除しました。` : `「${r.name}」を検索から外しました。`);
+    if (state.source === r.name) { state.source = ""; state.folder = ""; }
+    state.similar = null;
+    await loadFacets(); search();
+  } catch (e) { say(e.message || "実行できませんでした。"); }
+  renderRoots();
+}
+
+function pollJob() {
+  if (jobTimer) return;
+  jobTimer = setInterval(async () => {
+    const j = await call("/api/job");
+    applyJob(j);
+    if (j.running) return;
+    clearInterval(jobTimer); jobTimer = null;
+    if (!jobWasRunning) return;
+    jobWasRunning = false;
+    say(j.error ? `取り込みでエラー: ${j.error}` : "取り込みが終わりました。");
+    state.similar = null;             // the numbers may have shifted: a stored "similar to #N" would now mean another picture
+    await loadFacets(); search();
+    if ($("#rdlg").open) renderRoots();
+  }, 1000);
+}
+
+async function startJob(path, body) {
+  say("");
+  try { await post(path, body); } catch (e) { say(e.message || "実行できませんでした。"); return false; }
+  jobWasRunning = true;
+  applyJob({ running: true, phase: "準備中", done: 0, total: 0 });
+  pollJob();
+  return true;
+}
+
+$("#rootsbtn").onclick = async () => { say(""); await renderRoots(); $("#rdlg").showModal(); };
+$("#rclose").onclick = () => $("#rdlg").close();
+$("#rpick").onclick = async () => {
+  say("PCにフォルダ選択の画面を出しています。ブラウザの後ろに隠れているときは、タスクバーを確かめてください。");
+  $("#rpick").disabled = true;
+  try { const d = await post("/api/roots/pick"); if (d.path) $("#rpath").value = d.path; say(""); }
+  catch (e) { say(e.message); }
+  finally { $("#rpick").disabled = false; }
+};
+$("#radd").onclick = async () => {
+  const path = $("#rpath").value.trim();
+  if (!path) return say("フォルダのパスを入れるか、「選ぶ…」で選んでください。");
+  if (await startJob("/api/roots/add", { path, name: $("#rname").value })) { $("#rpath").value = ""; $("#rname").value = ""; }
+};
+$("#rrefresh").onclick = () => startJob("/api/roots/refresh");
+
+/* ---------- keep the server running while this page is open; it stops itself after the page is closed ---------- */
+const PAGE_ID = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random());
+async function ping() {
+  try { await post("/api/ping", { id: PAGE_ID }); $("#offline").hidden = true; }
+  catch (e) { $("#offline").hidden = false; }
+}
+ping();
+setInterval(ping, 5000);
+addEventListener("pageshow", ping);       // coming back from the back/forward cache
+addEventListener("pagehide", () =>
+  navigator.sendBeacon("/api/ping", new Blob([JSON.stringify({ id: PAGE_ID, bye: true })], { type: "application/json" })));
+
+/* ---------- back to top (shown after scrolling the picture column down a bit) ---------- */
+const TOP_BUTTON_AFTER = 600;   // px
+/* shown only on the search tab, and only after scrolling down */
+function syncTopButton() { $("#totop").hidden = !$("#boardframe").hidden || $("#results").scrollTop < TOP_BUTTON_AFTER; }
+$("#results").addEventListener("scroll", () => {
+  syncTopButton();
+  loadMoreIfNeeded();
+}, { passive: true });
+addEventListener("resize", loadMoreIfNeeded);
+$("#totop").onclick = () => $("#results").scrollTo({ top: 0, behavior: "smooth" });
+
+/* ---------- dark mode ---------- */
+$("#dark").checked = document.documentElement.dataset.theme === "dark";
+$("#dark").onchange = e => {
+  const theme = e.target.checked ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("theme", theme); } catch (err) { /* private mode etc.: the switch still works for this visit */ }
+};
+
+/* ---------- start ---------- */
+$("#go").onclick = doSearch;
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) doSearch(); });
+$("#more").onclick = () => search(false);
+$("#wopen").onclick = () => $("#rootsbtn").click();
+loadFacets().then(f => { if (!f.sources.length) $("#rootsbtn").click(); });   // first start: open the folder dialog
+search();
+</script>
+</body>
+</html>
