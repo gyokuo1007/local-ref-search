@@ -468,7 +468,9 @@ async function search(reset = true) {
   if (state.review) return loadReview();
   if (!reset && moreBusy) return;
   const my = ++reqId;
-  if (reset) { state.offset = 0; $("#grid").innerHTML = ""; $("#results").scrollTop = 0; }
+  // (#more hidden while a new search runs: going back to the top fires a scroll event, and loading "the next page" then
+  // would replace this request, so its result, and the chips of the search, would never be shown)
+  if (reset) { state.offset = 0; $("#grid").innerHTML = ""; $("#more").hidden = true; $("#results").scrollTop = 0; }
   else moreBusy = true;
   $("#status").textContent = "検索中…";
   try {
