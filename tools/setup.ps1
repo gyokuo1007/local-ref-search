@@ -60,6 +60,14 @@ function Make-Shortcuts {
 }
 function Close-Window { if (-not $Quiet) { Say ""; [void](Read-Host "Enter キーを押すと、この画面を閉じます") } }
 
+# ---- the "downloaded from the internet" mark ----
+# Windows marks every file taken out of a downloaded zip. Then the app's .NET parts (used by the window) may refuse to
+# load, and Windows may warn at each start. Only the app's own files are unmarked: the "data" folder (the person's own
+# pictures and files) is left as it is.
+Get-ChildItem $root -Force | Where-Object { $_.Name -ne "data" } | ForEach-Object {
+    if ($_.PSIsContainer) { Get-ChildItem $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue } else { $_ }
+} | Unblock-File -ErrorAction SilentlyContinue
+
 # ---- everything already there (the usual case): only the shortcut ----
 $LIB_CHECK = "import onnxruntime, numpy, PIL, fastapi, uvicorn, tokenizers, pydantic, huggingface_hub, tkinter, pythonnet, clr_loader, bottle; import importlib.util as u; assert u.find_spec('webview')"
 function Test-Model { (Test-Path (Join-Path $clip "config.json")) -and (Test-Path (Join-Path $clip "visual\model.onnx")) -and
