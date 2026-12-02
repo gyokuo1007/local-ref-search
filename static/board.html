@@ -272,7 +272,10 @@ function writeState(now) {
   if (now && navigator.sendBeacon) { navigator.sendBeacon("/api/board/state", new Blob([body], { type: "application/json" })); return; }
   fetch("/api/board/state", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
 }
-function save() { if (ready && canSave) { clearTimeout(saveTimer); saveTimer = setTimeout(writeState, 400); } }
+function save() {
+  fitSurface();                     // a picture may have been moved / added beyond the board: make room
+  if (ready && canSave) { clearTimeout(saveTimer); saveTimer = setTimeout(writeState, 400); }
+}
 addEventListener("pagehide", () => { if (saveTimer) writeState(true); });
 const cleanItems = a => Array.isArray(a) ? a.filter(i => i && ((typeof i.path === "string" && i.path) || i.type === "text")) : [];
 async function loadState() {
@@ -1003,9 +1006,21 @@ function setZoom(z, mx, my) {
 }
 let repaintTimer = null;
 /* The board is at least 4000x3000 and always at least as big as the window, so zoomed out it still fills the window.
+   Pictures placed further right / down make it bigger: up to the farthest one, plus one window. Without that room the scroll
+   stopped at the last picture, so zooming around a picture out there could not keep it under the pointer (it slid away).
    The dots keep a steady spacing and size on screen (at least 24px apart, 1px wide) however far you zoom out. */
+function itemsExtent() {
+  let r = 0, b = 0;
+  for (const it of items) {
+    const e = els.get(it.id);
+    const half = e ? Math.hypot(e.offsetWidth, e.offsetHeight) / 2 : (it.w || 0);    // half the diagonal: enough at any turn
+    r = Math.max(r, (it.x || 0) + half); b = Math.max(b, (it.y || 0) + half);
+  }
+  return [r, b];
+}
 function fitSurface() {
-  const W = Math.max(4000, Math.ceil(view.clientWidth / zoom)), H = Math.max(3000, Math.ceil(view.clientHeight / zoom));
+  const vw = view.clientWidth / zoom, vh = view.clientHeight / zoom, [r, b] = itemsExtent();
+  const W = Math.ceil(Math.max(4000, vw, r > 0 ? r + vw : 0)), H = Math.ceil(Math.max(3000, vh, b > 0 ? b + vh : 0));
   sizer.style.width = W * zoom + "px"; sizer.style.height = H * zoom + "px";
   drawDots();
 }
@@ -1533,7 +1548,7 @@ addEventListener("pagehide", () => navigator.sendBeacon("/api/ping", new Blob([J
 fitSurface(); paint();
 loadState().then(() => {
   if (proj.name && proj.sig) { projName = proj.name; savedSig = proj.sig; }
-  ready = true; paint(); takeInbox();
+  ready = true; paint(); fitSurface(); takeInbox();
 });
 </script>
 </body>
