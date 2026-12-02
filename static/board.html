@@ -328,7 +328,31 @@ function el(it) {
   return e;
 }
 const HANDLES = ["tl", "t", "tr", "r", "br", "b", "bl", "l"];
-function paint() {
+/* Half the width / height a picture or card takes on the board (turned: the box around the turned frame). */
+function halfSize(it) {
+  const c = it.c || [0, 0, 0, 0], tx = it.type === "text";
+  const bw = tx ? it.w : it.w * (1 - c[0] - c[2]);
+  const e = tx ? els.get(it.id) : null;
+  const bh = tx ? (e ? e.offsetHeight : (it.fs || 18) * 2) : it.ar ? it.w * it.ar * (1 - c[1] - c[3]) : bw;   // (not loaded yet: as if square)
+  const a = (it.r || 0) * Math.PI / 180, cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a));
+  return [(bw * cs + bh * sn) / 2, (bw * sn + bh * cs) / 2];
+}
+/* The board's left / top edge is a wall: a picture or card never sticks out past it (there would be no way to scroll to it). */
+function keepInside(it) {
+  const [hx, hy] = halfSize(it);
+  if (it.x < hx) it.x = Math.ceil(hx);
+  if (it.y < hy) it.y = Math.ceil(hy);
+}
+/* A board saved with pictures beyond the left / top edge (made before the wall): the whole board is moved right / down, so
+   the pictures keep their places to each other. */
+function shiftInside() {
+  let dx = 0, dy = 0;
+  for (const it of items) { const [hx, hy] = halfSize(it); dx = Math.max(dx, hx - it.x); dy = Math.max(dy, hy - it.y); }
+  dx = Math.ceil(dx); dy = Math.ceil(dy);
+  if (dx || dy) for (const it of items) { it.x += dx; it.y += dy; }
+  return dx || dy;
+}
+function paint(wall = true) {
   items.forEach((it, z) => {
     const e = el(it), cr = !!crop && crop.it === it, c = it.c || [0, 0, 0, 0], tx = it.type === "text";
     // the box is the visible part (or, while trimming, the whole picture); the picture is placed inside it. A text card: w wide, as tall as its text
@@ -336,6 +360,7 @@ function paint() {
     const bh = cr ? crop.H : !tx && it.ar ? it.w * it.ar * (1 - c[1] - c[3]) : null;
     // moved with transform (not left/top): no layout, and the browser repaints only what changed
     e.style.width = bw + "px"; e.style.height = bh == null ? "" : bh + "px";
+    if (wall && !cr) keepInside(it);
     e.style.zIndex = cr ? 99999 : z + 1;
     e.style.transform = `translate(${cr ? crop.cx : it.x}px,${cr ? crop.cy : it.y}px) translate(-50%,-50%) rotate(${it.r}deg)`;
     if (tx) {
@@ -947,7 +972,10 @@ sizer.addEventListener("pointermove", e => {
     paint(); return;
   }
   if (drag.mode === "group") {
-    const dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
+    let dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
+    for (const [i, x0, y0] of drag.start) {          // the whole selection stops at the left / top edge (it keeps its shape)
+      const [hx, hy] = halfSize(i); dx = Math.max(dx, hx - x0); dy = Math.max(dy, hy - y0);
+    }
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
     for (const [i, x0, y0] of drag.start) { i.x = Math.round(x0 + dx); i.y = Math.round(y0 + dy); }
     paint(); return;
@@ -995,8 +1023,9 @@ function setZoom(z, mx, my) {
   z = Math.max(0.1, Math.min(4, z));
   const px = boardX(mx), py = boardY(my);           // the board point under the pointer
   zoom = z;
-  fitSurface(false);                                // (the room around the pictures depends on the zoom; the view is set just below)
-  view.scrollLeft = (px + ox) * z - mx; view.scrollTop = (py + oy) * z - my;
+  surf.style.transform = `scale(${z})`;
+  fitSurface();
+  view.scrollLeft = px * z - mx; view.scrollTop = py * z - my;
   $("#bz100").textContent = Math.round(z * 100) + "%";
   // Some PCs keep stripes of the picture at the old zoom after the scale changes. When the zoom has settled, throw the drawn
   // result away once so the browser repaints everything at the new scale (hiding and showing in one go: nothing flickers).
@@ -1007,32 +1036,22 @@ let repaintTimer = null;
 /* The board is at least 4000x3000 and always at least as big as the window, so zoomed out it still fills the window.
    Pictures placed further right / down make it bigger: up to the farthest one, plus one window. Without that room the scroll
    stopped at the last picture, so zooming around a picture out there could not keep it under the pointer (it slid away).
-   The same on the left / top: the board's point (0, 0) is not the scroll area's corner, but (ox, oy) board units in from it,
-   so pictures moved to minus places can still be scrolled to, with one window of room before the first one. The pictures'
-   own places (x, y) never change for this (a saved board stays as it was); only the view is shifted.
+   The left / top edge is the board's (0, 0): pictures are kept inside it (keepInside), so nothing is ever out of reach there.
    The dots keep a steady spacing and size on screen (at least 24px apart, 1px wide) however far you zoom out. */
-let ox = 0, oy = 0;
-const boardX = sx => (view.scrollLeft + sx) / zoom - ox;     // a point on the view (pixels from its left / top) -> board units
-const boardY = sy => (view.scrollTop + sy) / zoom - oy;
+const boardX = sx => (view.scrollLeft + sx) / zoom;     // a point on the view (pixels from its left / top) -> board units
+const boardY = sy => (view.scrollTop + sy) / zoom;
 function itemsExtent() {
-  let l = Infinity, t = Infinity, r = 0, b = 0;
+  let r = 0, b = 0;
   for (const it of items) {
-    const e = els.get(it.id);
-    const half = e ? Math.hypot(e.offsetWidth, e.offsetHeight) / 2 : (it.w || 0);    // half the diagonal: enough at any turn
-    const x = it.x || 0, y = it.y || 0;
-    l = Math.min(l, x - half); t = Math.min(t, y - half); r = Math.max(r, x + half); b = Math.max(b, y + half);
+    const [hx, hy] = halfSize(it);
+    r = Math.max(r, (it.x || 0) + hx); b = Math.max(b, (it.y || 0) + hy);
   }
-  return [l, t, r, b];
+  return [r, b];
 }
-function fitSurface(keepView = true) {
-  const vw = view.clientWidth / zoom, vh = view.clientHeight / zoom, [l, t, r, b] = itemsExtent();
-  const nx = isFinite(l) ? Math.max(0, Math.ceil(vw - l)) : 0, ny = isFinite(t) ? Math.max(0, Math.ceil(vh - t)) : 0;
+function fitSurface() {
+  const vw = view.clientWidth / zoom, vh = view.clientHeight / zoom, [r, b] = itemsExtent();
   const W = Math.ceil(Math.max(4000, vw, r > 0 ? r + vw : 0)), H = Math.ceil(Math.max(3000, vh, b > 0 ? b + vh : 0));
-  const dx = nx - ox, dy = ny - oy;
-  ox = nx; oy = ny;
-  surf.style.transform = `scale(${zoom}) translate(${ox}px,${oy}px)`;
-  sizer.style.width = (ox + W) * zoom + "px"; sizer.style.height = (oy + H) * zoom + "px";
-  if (keepView && (dx || dy)) { view.scrollLeft += dx * zoom; view.scrollTop += dy * zoom; }     // nothing moves on screen
+  sizer.style.width = W * zoom + "px"; sizer.style.height = H * zoom + "px";
   drawDots();
 }
 /* The dots are drawn on a canvas that is only as big as the window (a pattern painted over the whole 4000x3000 board, as a
@@ -1051,7 +1070,7 @@ function drawDots() {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--dot").trim() || "#d9d9d9";
   const step = 32 * Math.max(1, Math.ceil(24 / (32 * zoom))), s = step * zoom, rad = Math.max(1, zoom);   // spacing >= 24px on screen, 1px wide
-  const x0 = (((step / 2 + ox) * zoom - view.scrollLeft) % s + s) % s, y0 = (((step / 2 + oy) * zoom - view.scrollTop) % s + s) % s;
+  const x0 = (((step / 2) * zoom - view.scrollLeft) % s + s) % s, y0 = (((step / 2) * zoom - view.scrollTop) % s + s) % s;
   ctx.beginPath();
   for (let x = x0; x < w; x += s) for (let y = y0; y < h; y += s) { ctx.moveTo(x + rad, y); ctx.arc(x, y, rad, 0, Math.PI * 2); }
   ctx.fill();
@@ -1475,7 +1494,7 @@ $("#bopen").onclick = async () => {
     try {
       const d = await bapi("/api/board/load?path=" + encodeURIComponent(pd.sel.path));
       items = d.items.map(it => ({ ...it, id: newId() })); selectOnly(null);
-      markSaved(d.name, pd.dir, pd.sel.path); paint(); save();
+      markSaved(d.name, pd.dir, pd.sel.path); paint(false); shiftInside(); paint(); save();
       $("#pdlg").close();
       showProj(d.unregistered ? `「${d.name}」（検索に無い画像 ${d.unregistered}枚は、表示されません）` : `「${d.name}」を開きました`, 6000);
     } catch (e) { pdMsg(e.message, true); }
@@ -1559,7 +1578,10 @@ addEventListener("pagehide", () => navigator.sendBeacon("/api/ping", new Blob([J
 fitSurface(); paint();
 loadState().then(() => {
   if (proj.name && proj.sig) { projName = proj.name; savedSig = proj.sig; }
-  ready = true; paint(); fitSurface(); takeInbox();
+  paint(false);                       // (made first: a text card's height is read from it)
+  const moved = shiftInside();
+  ready = true; paint(); fitSurface(); if (moved) save();
+  takeInbox();
 });
 </script>
 </body>
