@@ -443,8 +443,8 @@ function change(fn) { const it = cur(); if (!it) return; fn(it); paint(); save()
 let added = 0;
 function addImage(path, atX, atY) {                 // atX / atY: a board point (where it was dropped); otherwise near the middle of the view
   const id = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
-  const cx = atX != null ? atX : (view.scrollLeft + view.clientWidth / 2) / zoom + (added % 8) * 26 - 100;
-  const cy = atY != null ? atY : (view.scrollTop + view.clientHeight / 2) / zoom + (added % 8) * 26 - 100;
+  const cx = atX != null ? atX : boardX(view.clientWidth / 2) + (added % 8) * 26 - 100;
+  const cy = atY != null ? atY : boardY(view.clientHeight / 2) + (added % 8) * 26 - 100;
   added++;
   const it = { id, path, x: Math.round(cx), y: Math.round(cy), w: 320, r: 0, fx: 1 };
   items.push(it); selectOnly(id); paint(); save();
@@ -491,7 +491,7 @@ view.addEventListener("drop", async e => {
   e.preventDefault(); dragDepth = 0; view.classList.remove("dropping");
   if (crop || !ready) return;
   const vr = view.getBoundingClientRect();
-  const bx = (e.clientX - vr.left + view.scrollLeft) / zoom, by = (e.clientY - vr.top + view.scrollTop) / zoom;
+  const bx = boardX(e.clientX - vr.left), by = boardY(e.clientY - vr.top);
   const files = [...e.dataTransfer.files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|bmp|avif|tiff?)$/i.test(f.name));
   const url = files.length ? "" : droppedUrl(e.dataTransfer);
   const jobs = files.length ? files.map(f => () => dropBytes(f)) : url ? [() => dropUrl(url)] : [];
@@ -858,9 +858,9 @@ sizer.addEventListener("dblclick", e => {
     const dragged = !!ghost; if (ghost) { ghost.remove(); ghost = null; } start = null;
     if (cancel) return;
     const vr = view.getBoundingClientRect();
-    if (!dragged) addText((view.scrollLeft + view.clientWidth / 2) / zoom, (view.scrollTop + view.clientHeight / 2) / zoom);
+    if (!dragged) addText(boardX(view.clientWidth / 2), boardY(view.clientHeight / 2));
     else if (e.clientX >= vr.left && e.clientX <= vr.right && e.clientY >= vr.top && e.clientY <= vr.bottom)
-      addText((e.clientX - vr.left + view.scrollLeft) / zoom, (e.clientY - vr.top + view.scrollTop) / zoom);
+      addText(boardX(e.clientX - vr.left), boardY(e.clientY - vr.top));
   };
   b.addEventListener("pointerup", e => finish(e, false));
   b.addEventListener("pointercancel", e => finish(e, true));
@@ -993,11 +993,10 @@ sizer.addEventListener("pointercancel", e => { if (drag && drag.mode === "right"
 /* the wheel zooms the whole board around the pointer (a picture's own size: corner handle or the buttons) */
 function setZoom(z, mx, my) {
   z = Math.max(0.1, Math.min(4, z));
-  const px = (view.scrollLeft + mx) / zoom, py = (view.scrollTop + my) / zoom;     // the board point under the pointer
+  const px = boardX(mx), py = boardY(my);           // the board point under the pointer
   zoom = z;
-  surf.style.transform = `scale(${z})`;
-  fitSurface();
-  view.scrollLeft = px * z - mx; view.scrollTop = py * z - my;
+  fitSurface(false);                                // (the room around the pictures depends on the zoom; the view is set just below)
+  view.scrollLeft = (px + ox) * z - mx; view.scrollTop = (py + oy) * z - my;
   $("#bz100").textContent = Math.round(z * 100) + "%";
   // Some PCs keep stripes of the picture at the old zoom after the scale changes. When the zoom has settled, throw the drawn
   // result away once so the browser repaints everything at the new scale (hiding and showing in one go: nothing flickers).
@@ -1008,20 +1007,32 @@ let repaintTimer = null;
 /* The board is at least 4000x3000 and always at least as big as the window, so zoomed out it still fills the window.
    Pictures placed further right / down make it bigger: up to the farthest one, plus one window. Without that room the scroll
    stopped at the last picture, so zooming around a picture out there could not keep it under the pointer (it slid away).
+   The same on the left / top: the board's point (0, 0) is not the scroll area's corner, but (ox, oy) board units in from it,
+   so pictures moved to minus places can still be scrolled to, with one window of room before the first one. The pictures'
+   own places (x, y) never change for this (a saved board stays as it was); only the view is shifted.
    The dots keep a steady spacing and size on screen (at least 24px apart, 1px wide) however far you zoom out. */
+let ox = 0, oy = 0;
+const boardX = sx => (view.scrollLeft + sx) / zoom - ox;     // a point on the view (pixels from its left / top) -> board units
+const boardY = sy => (view.scrollTop + sy) / zoom - oy;
 function itemsExtent() {
-  let r = 0, b = 0;
+  let l = Infinity, t = Infinity, r = 0, b = 0;
   for (const it of items) {
     const e = els.get(it.id);
     const half = e ? Math.hypot(e.offsetWidth, e.offsetHeight) / 2 : (it.w || 0);    // half the diagonal: enough at any turn
-    r = Math.max(r, (it.x || 0) + half); b = Math.max(b, (it.y || 0) + half);
+    const x = it.x || 0, y = it.y || 0;
+    l = Math.min(l, x - half); t = Math.min(t, y - half); r = Math.max(r, x + half); b = Math.max(b, y + half);
   }
-  return [r, b];
+  return [l, t, r, b];
 }
-function fitSurface() {
-  const vw = view.clientWidth / zoom, vh = view.clientHeight / zoom, [r, b] = itemsExtent();
+function fitSurface(keepView = true) {
+  const vw = view.clientWidth / zoom, vh = view.clientHeight / zoom, [l, t, r, b] = itemsExtent();
+  const nx = isFinite(l) ? Math.max(0, Math.ceil(vw - l)) : 0, ny = isFinite(t) ? Math.max(0, Math.ceil(vh - t)) : 0;
   const W = Math.ceil(Math.max(4000, vw, r > 0 ? r + vw : 0)), H = Math.ceil(Math.max(3000, vh, b > 0 ? b + vh : 0));
-  sizer.style.width = W * zoom + "px"; sizer.style.height = H * zoom + "px";
+  const dx = nx - ox, dy = ny - oy;
+  ox = nx; oy = ny;
+  surf.style.transform = `scale(${zoom}) translate(${ox}px,${oy}px)`;
+  sizer.style.width = (ox + W) * zoom + "px"; sizer.style.height = (oy + H) * zoom + "px";
+  if (keepView && (dx || dy)) { view.scrollLeft += dx * zoom; view.scrollTop += dy * zoom; }     // nothing moves on screen
   drawDots();
 }
 /* The dots are drawn on a canvas that is only as big as the window (a pattern painted over the whole 4000x3000 board, as a
@@ -1040,7 +1051,7 @@ function drawDots() {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--dot").trim() || "#d9d9d9";
   const step = 32 * Math.max(1, Math.ceil(24 / (32 * zoom))), s = step * zoom, rad = Math.max(1, zoom);   // spacing >= 24px on screen, 1px wide
-  const x0 = (((step / 2) * zoom - view.scrollLeft) % s + s) % s, y0 = (((step / 2) * zoom - view.scrollTop) % s + s) % s;
+  const x0 = (((step / 2 + ox) * zoom - view.scrollLeft) % s + s) % s, y0 = (((step / 2 + oy) * zoom - view.scrollTop) % s + s) % s;
   ctx.beginPath();
   for (let x = x0; x < w; x += s) for (let y = y0; y < h; y += s) { ctx.moveTo(x + rad, y); ctx.arc(x, y, rad, 0, Math.PI * 2); }
   ctx.fill();
