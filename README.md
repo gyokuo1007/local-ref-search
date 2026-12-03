@@ -53,7 +53,7 @@
 - Windows 10 / 11、64ビット
 - GPU があれば速くなります。DirectX 12 対応の GPU で、DirectML を使います。
 - 動作を確認したのは、Windows 11 / AMD Radeon RX 9070 XT の1台だけです。NVIDIA、Intel、GPUのないPCでは、まだ確認していません。
-- Ubuntu 24.04 の64ビット版でも、CPU で動きます。必要なものと手順は [README-ubuntu.md](README-ubuntu.md) を見てください。
+- Ubuntu 24.04 の64ビット版でも動きます。Ubuntu では GPU を使わず、CPU だけで計算するので、画像の取り込みは Windows より時間がかかります。必要なものと手順は [README-ubuntu.md](README-ubuntu.md) を見てください。
 
 ## このリポジトリに入っていないもの
 
