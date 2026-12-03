@@ -30,6 +30,9 @@ models/clip/
 tools/uv.exe
 tools/_setup/
 
+# --- release zips (tools/make_release.py) ---
+dist/
+
 # --- caches ---
 __pycache__/
 *.pyc
