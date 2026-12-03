@@ -27,7 +27,10 @@ LINUX_ONLY = {"setup.sh", "requirements-ubuntu.txt", "README-ubuntu.md"}
 
 def committed_files():
     """(path, bytes, mode) of every file in HEAD, as git would check them out (.bat / .ps1 keep CRLF: .gitattributes)."""
-    tar = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", "HEAD"], capture_output=True, check=True).stdout
+    # core.autocrlf=false: Git for Windows turns it on, and then "git archive" writes every text file with CRLF,
+    # which breaks setup.sh on Ubuntu. Files are kept as committed (LF), except what .gitattributes says.
+    tar = subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-C", str(ROOT), "archive", "--format=tar", "HEAD"],
+                         capture_output=True, check=True).stdout
     out = []
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         for m in t.getmembers():
