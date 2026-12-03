@@ -6,7 +6,7 @@ Windows 用のアプリ(本体の README は [README.md](README.md))を Ubuntu �
 ## Ubuntu で動かすのに必要なもの
 
 - Ubuntu 24.04 系(x86_64)。動作確認: Ubuntu 24.04.5 LTS
-- Python 3.12(システム標準のものでOK。Windows 版のように Python 本体をダウンロードはしません)
+- Python は、Ubuntu に入っているものを使います。24.04 なら 3.12 です。Windows 版のように Python 本体をダウンロードはしません。
 - GPU はなくても動きます(この改造では ONNX Runtime の **CPU 版**を使います。NVIDIA GPU がある PC では
   `onnxruntime-gpu` に差し替えると速くなります。`common.py` の `ort_providers()` が自動的に GPU を選びに行きます)
 - 空き容量: モデルのダウンロード分 約4GB
@@ -14,10 +14,10 @@ Windows 用のアプリ(本体の README は [README.md](README.md))を Ubuntu �
 apt で必要なシステムパッケージ(セットアップが検出して案内します):
 
 ```
-sudo apt install python3.12-venv
+sudo apt install python3-venv
 ```
 
-- `python3.12-venv` … アプリ専用の Python 環境(venv)を作るため
+- `python3-venv` … アプリ専用の Python 環境を作るため。Ubuntu の Python のバージョンに合ったものが入ります
 - `python3-tk` … 「フォルダを選ぶ」ダイアログのため(**任意**)。無くても GNOME の `zenity` / KDE の `kdialog` で選べます
 - 窓(pywebview)には `python3-gi` と `gir1.2-webkit2-4.1` も必要ですが、Ubuntu のデスクトップ版なら
   すでに入っていることが多いです(この PC でも入っていました)
