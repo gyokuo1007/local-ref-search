@@ -118,13 +118,13 @@ if (Test-Py -c $LIB_CHECK) {
     $env:PIP_CONFIG_FILE = "nul"                    # ignore any pip settings of this PC
     $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
     if (-not (Test-Py -m pip --version)) { Say "pip を用意しています…"; Run-Py -m ensurepip }
-    Say "ダウンロードして入れています（約250MB。数分かかります）…"
+    Say "ダウンロードして入れています（ダウンロード約60MB、入れると約240MB。数分かかります）…"
     try {
-        Run-Py -m pip install --no-cache-dir --no-warn-script-location --only-binary=:all: -r (Join-Path $root "requirements.txt")
-        # the app window (pywebview). Its other parts are in requirements.txt; the one it needs that has no ready-made
-        # package (proxy_tools, one small file) is kept in this app's "vendor" folder, so nothing is built here.
-        Run-Py -m pip install --no-cache-dir --no-warn-script-location --only-binary=:all: --no-deps "pywebview==6.2.1"
-    } catch { Fail "ライブラリを入れられませんでした。インターネットの接続を確かめてください。" }
+        # Every library at a fixed version, checked against the SHA-256 in requirements.txt (pip refuses any that differs).
+        # The list is complete (--no-deps), the app window (pywebview) included; the one part pywebview needs that has no
+        # ready-made package (proxy_tools, one small file) is kept in this app's "vendor" folder, so nothing is built here.
+        Run-Py -m pip install --no-cache-dir --no-warn-script-location --only-binary=:all: --no-deps --require-hashes -r (Join-Path $root "requirements.txt")
+    } catch { Fail "ライブラリを入れられませんでした。インターネットの接続を確かめてください（または、ダウンロードしたものが予定のものと違いました）。" }
     # pip and the small launchers it makes (Scripts\*.exe, unsigned) are not needed to run the app
     Remove-Item (Join-Path $py "Scripts") -Recurse -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $py "Lib\site-packages") -Directory | Where-Object { $_.Name -match '^pip($|-)' } | Remove-Item -Recurse -Force

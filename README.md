@@ -16,10 +16,10 @@
 
 | OS | ダウンロード | 使い方 |
 |---|---|---|
-| **Windows** 10 / 11 | [local-ref-search-v1.4-windows.zip](https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-windows.zip)(約100MB) | 展開して `セットアップ.bat` をダブルクリック([動かし方](#動かし方)) |
+| **Windows** 10 / 11 | [local-ref-search-v1.4-windows.zip](https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-windows.zip)(約15MB) | 展開して `セットアップ.bat` をダブルクリック([動かし方](#動かし方)) |
 | **Ubuntu** 24.04 | [local-ref-search-v1.4-ubuntu.zip](https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-ubuntu.zip)(約15MB) | 展開して `./setup.sh` → `./run.sh`([README-ubuntu.md](README-ubuntu.md)) |
 
-どちらも、初回のセットアップで検索用モデル(約2.6GB)をアプリのフォルダの中にダウンロードします。
+どちらも、初回のセットアップで検索用モデル(約2.6GB)などを、アプリのフォルダの中にダウンロードします。
 ほかの版や、変更点は [Releases](https://github.com/gyokuo1007/local-ref-search/releases) にあります。
 
 ## 画面
@@ -66,11 +66,11 @@
 
 ## 動かし方
 
-1. 上の [ダウンロード](#ダウンロード)(または右側の **Releases**)から、最新の `local-ref-search-v*-windows.zip`(約100MB。Python とライブラリ入り)をダウンロードして、好きな場所に展開します。
-   (ソースから使うときは、緑の **Code** ボタン → **Download ZIP**、または `git clone` でも同じ手順で動きます。そのときは、Python とライブラリもダウンロードします。)
-2. **`セットアップ.bat`** をダブルクリックします。初回は、足りないものを、**このフォルダの中に**入れます(Releases の zip ならモデルの約2.6GB、ソースからなら合計約3GB のダウンロード。Windows には何もインストールしません)。
-   - Python 3.14.10(python.org の公式版。ダウンロードしたファイルの SHA-256 と、Python Software Foundation の署名を確かめます)
-   - ライブラリ(`requirements.txt` のバージョン)
+1. 上の [ダウンロード](#ダウンロード)(または右側の **Releases**)から、最新の `local-ref-search-v*-windows.zip`(約15MB。アプリの本体だけ)をダウンロードして、好きな場所に展開します。
+   (ソースから使うときは、緑の **Code** ボタン → **Download ZIP**、または `git clone` でも同じ手順で動きます。)
+2. **`セットアップ.bat`** をダブルクリックします。初回は、足りないものを、**このフォルダの中に**入れます(合計約2.7GB のダウンロード。ほとんどが検索用モデルです。Windows には何もインストールしません)。
+   - Python 3.14.10(python.org の公式版、約30MB。ダウンロードしたファイルの SHA-256 と、Python Software Foundation の署名を確かめます)
+   - ライブラリ(約60MB。`requirements.txt` のバージョンと SHA-256 に、一つずつ一致するものだけを入れます)
    - 検索用モデル([immich-app/XLM-Roberta-Large-Vit-B-16Plus](https://huggingface.co/immich-app/XLM-Roberta-Large-Vit-B-16Plus)。バージョンを固定しています)
 
    途中で止まっても、もう一度実行すれば、続きから始まります。終わると、フォルダの中に「Local Ref Search」のショートカットができます。最後に、**デスクトップにもコピーするか**を Y/N で聞かれます(2回目からは、ショートカットを作り直すだけです)。

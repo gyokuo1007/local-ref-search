@@ -15,7 +15,7 @@ if (-not (Test-Path (Join-Path $root "python\pythonw.exe"))) {    # got from Git
             Add-Type -AssemblyName System.Windows.Forms
             [void][System.Windows.Forms.MessageBox]::Show(
                 "まだセットアップされていません。" + [Environment]::NewLine + [Environment]::NewLine +
-                "このフォルダの「セットアップ.bat」をダブルクリックしてください（Python と検索用モデルを、このフォルダの中に入れます。約3GBのダウンロードです）。",
+                "このフォルダの「セットアップ.bat」をダブルクリックしてください（Python と検索用モデルを、このフォルダの中に入れます。約2.7GBのダウンロードです）。",
                 "Local Ref Search", "OK", "Warning")
         } catch { }
     }
