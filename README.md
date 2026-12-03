@@ -52,18 +52,18 @@
 
 - Windows 10 / 11、64ビット
 - GPU があれば速くなります。DirectX 12 対応の GPU で、DirectML を使います。
-- 動作を確認したのは、Windows 11 / AMD Radeon RX 9070 XT の1台だけです。NVIDIA、Intel、GPUのないPCでは、まだ確認していません。
-- Ubuntu 24.04 の64ビット版でも動きます。Ubuntu では GPU を使わず、CPU だけで計算するので、画像の取り込みは Windows より時間がかかります。必要なものと手順は [README-ubuntu.md](README-ubuntu.md) を見てください。
+- GPU で動くことを確認したのは、AMD Radeon RX 9070 XT と、NVIDIA の GPU を積んだ Windows の PC です。Intel の GPU と、GPU のない PC では、まだ確認していません。
+- Ubuntu 版は、Ubuntu 24.04 の64ビット版で動きました。Ubuntu では GPU を使わず、CPU だけで計算するので、画像の取り込みは Windows より時間がかかります。必要なものと手順は [README-ubuntu.md](README-ubuntu.md) を見てください。
 
 ## このリポジトリに入っていないもの
 
 容量が大きいものと、個人のデータは入れていません。
 
 <table>
-<thead><tr><th></th><th>中身</th><th>入れていない理由</th><th>入手方法</th></tr></thead>
-<tbody><tr><td><code>python\</code></td><td>Python本体とライブラリ</td><td>容量が大きいため。約240MB</td><td><code>セットアップ.bat</code> が入れます</td></tr></tbody>
-<tbody><tr><td><code>models\clip\</code></td><td>検索用モデル</td><td>容量が大きいため。約2.6GB。また、モデルの重みの配布条件が、入手元に書かれていないため</td><td><code>セットアップ.bat</code> が入れます</td></tr></tbody>
-<tbody><tr><td><code>data\</code></td><td>画像の一覧・タグ・ボードなど</td><td>使う人ごとのデータのため</td><td>アプリが作ります</td></tr></tbody>
+<thead><tr><th></th><th>中身</th><th>入手方法</th></tr></thead>
+<tbody><tr><td><code>python\</code></td><td>Python本体とライブラリ。約240MB</td><td><code>セットアップ.bat</code> が入れます</td></tr></tbody>
+<tbody><tr><td><code>models\clip\</code></td><td>検索用モデル。約2.6GB</td><td><code>セットアップ.bat</code> が入れます</td></tr></tbody>
+<tbody><tr><td><code>data\</code></td><td>画像の一覧・タグ・ボードなど</td><td>アプリが作ります</td></tr></tbody>
 </table>
 
 骨格推定のモデル `models\pose\rtmpose_t.onnx` は入っています。約13MBで、ライセンスは Apache-2.0 です。
