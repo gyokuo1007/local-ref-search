@@ -21,7 +21,7 @@ FAIL() { echo; echo "エラー: $1" >&2; echo "もう一度 setup.sh を実行�
 
 # ---- 0. システムパッケージ（apt でないと入らないもの） ----
 MISSING=()
-python3 -c "import venv, ensurepip" 2>/dev/null || MISSING+=("python3.12-venv")
+[ -x "$PY" ] || python3 -c "import venv, ensurepip" 2>/dev/null || MISSING+=("python3.12-venv")   # only to make the venv: not needed once it is there
 [ -e /usr/lib/x86_64-linux-gnu/girepository-1.0/WebKit2-4.1.typelib ] || MISSING+=("gir1.2-webkit2-4.1")
 python3 -c "import gi" 2>/dev/null || MISSING+=("python3-gi")
 # python3-tk（フォルダ選択ダイアログ）は任意: 無くても zenity / kdialog で選ぶ
