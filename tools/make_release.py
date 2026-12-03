@@ -7,7 +7,8 @@
   It is taken from an earlier Windows release zip (--win-python): reuse it only while requirements.txt and the
   Python version in tools/setup.ps1 are unchanged since that release.
 - Ubuntu zip: the app without the Windows-only files; setup.sh keeps its "executable" mark.
-- Top folder in both: local-ref-search/. Files over 20 MB are stored (not compressed). Written to dist/ with SHA256.
+- Top folder in both: local-ref-search/. Every file is compressed, as in v1.3 (the "store files over 20 MB" rule of
+  仕様書.md 10 is for the model weights, which these zips do not hold). Written to dist/ with SHA256.
 """
 import argparse
 import hashlib
@@ -20,7 +21,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOP = "local-ref-search/"
-STORE_OVER = 20 * 1024 * 1024
 NEVER = {".gitignore", ".gitattributes", "tools/make_release.py"}               # development only
 WIN_ONLY = {"セットアップ.bat", "tools/setup.ps1", "tools/make_shortcut.ps1", "requirements.txt"}
 LINUX_ONLY = {"setup.sh", "requirements-ubuntu.txt", "README-ubuntu.md"}
@@ -39,7 +39,7 @@ def committed_files():
 
 def add(z, name, data, mode):
     info = zipfile.ZipInfo(TOP + name, date_time=(2026, 1, 1, 0, 0, 0))
-    info.compress_type = zipfile.ZIP_STORED if len(data) > STORE_OVER else zipfile.ZIP_DEFLATED
+    info.compress_type = zipfile.ZIP_DEFLATED
     info.create_system = 3                                           # unix: keeps the mode (setup.sh stays runnable)
     info.external_attr = ((mode & 0o777) | 0o100000) << 16
     z.writestr(info, data)
