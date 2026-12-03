@@ -79,7 +79,7 @@ if ((Test-Path $pyexe) -and (Test-Path (Join-Path $py "pythonw.exe")) -and (Test
     exit 0
 }
 
-Say "初回のセットアップを始めます（足りない部品をこのフォルダに入れます）。"
+Say "初回のセットアップを始めます。"
 Say "場所: $root"
 Say "（すべてこのフォルダの中にダウンロードします。）"
 
@@ -107,7 +107,7 @@ if (Test-Path $pyexe) {
     }
     foreach ($x in "Doc", "__install__.json") { Remove-Item (Join-Path $py $x) -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Item $zip -Force
-    Say "完了（署名を確認しました: Python Software Foundation）。"
+    Say "完了。"
 }
 
 # ---- 2. libraries ----
@@ -147,7 +147,7 @@ Step "4/4 検索用モデル（多言語 CLIP）"
 if (Test-Model) {
     Say "入っています。飛ばします。"
 } else {
-    Say "Hugging Face からダウンロードしています（約2.6GB。回線によって、数分〜数十分かかります）…"
+    Say "Hugging Face からダウンロードしています…"
     $env:HF_HOME = Join-Path $work "hf"             # keep Hugging Face's cache inside this folder (not in the user profile)
     $env:HF_HUB_DISABLE_TELEMETRY = "1"
     $env:HF_HUB_DISABLE_SYMLINKS_WARNING = "1"

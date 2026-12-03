@@ -91,7 +91,7 @@ if test_model && test_libs; then
     exit 0
 fi
 
-SAY "初回のセットアップを始めます（足りない部品をこのフォルダに入れます）。"
+SAY "初回のセットアップを始めます。"
 SAY "場所: $ROOT"
 mkdir -p "$WORK"
 
@@ -125,7 +125,7 @@ STEP "3/4 検索用モデル（多言語 CLIP）"
 if test_model; then
     SAY "入っています。飛ばします。"
 else
-    SAY "Hugging Face からダウンロードしています（約2.6GB。回線によって、数分〜数十分かかります）…"
+    SAY "Hugging Face からダウンロードしています…"
     export HF_HOME="$WORK/hf" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_SYMLINKS_WARNING=1
     "$PY" -I -c "import sys; from huggingface_hub import snapshot_download as d; d(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=['config.json', 'textual/*', 'visual/model.onnx', 'visual/preprocess_cfg.json'], ignore_patterns=['*.rknn'])" \
         "$MODEL_REPO" "$MODEL_REV" "$CLIP" \
