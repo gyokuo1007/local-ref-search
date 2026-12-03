@@ -119,6 +119,51 @@ def ort_providers():
     return ["CPUExecutionProvider"]
 
 
+def physical_cores():
+    """The number of CPU cores (not threads: a core with 2 threads counts once), or None when it cannot be told."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            fn = k32.GetLogicalProcessorInformationEx
+            fn.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+            fn.restype = wintypes.BOOL
+            size = wintypes.DWORD(0)
+            fn(0, None, ctypes.byref(size))                  # 0 = RelationProcessorCore: one record per core
+            buf = ctypes.create_string_buffer(size.value)
+            if not fn(0, buf, ctypes.byref(size)):
+                return None
+            n, off = 0, 0
+            while off < size.value:                          # each record: Relationship (4 bytes), Size (4 bytes), ...
+                n += 1
+                off += int.from_bytes(buf.raw[off + 4:off + 8], "little")
+            return n or None
+        cores = set()                                        # Linux: one (package, core) pair per core
+        phys = None
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                k = k.strip()
+                if k == "physical id":
+                    phys = v.strip()
+                elif k == "core id":
+                    cores.add((phys, v.strip()))
+        return len(cores) or None
+    except Exception:
+        return None
+
+
+def ort_options():
+    """ONNX Runtime session options: one core fewer than ONNX Runtime would take by itself (all of them), so that other
+    work on the PC, such as a remote desktop connection, still gets a core while the pictures are being analysed."""
+    import onnxruntime as ort
+    so = ort.SessionOptions()
+    n = physical_cores() or os.cpu_count() or 1
+    so.intra_op_num_threads = max(1, n - 1)
+    return so
+
+
 def connect():
     DATA.mkdir(exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=30)

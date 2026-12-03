@@ -27,7 +27,7 @@ from tokenizers import Tokenizer
 
 import fewshot
 import pose
-from common import DATA, HERE, ROOTS_PATH, connect, migrate_to_data, open_rgb, ort_providers
+from common import DATA, HERE, ROOTS_PATH, connect, migrate_to_data, open_rgb, ort_options, ort_providers
 
 MIGRATED = migrate_to_data()        # v1.2 and before: the data was loose in the app folder (before anything below opens it)
 if MIGRATED:
@@ -250,7 +250,7 @@ def reload_store():
 _tok = Tokenizer.from_file(str(CLIP_DIR / "textual" / "tokenizer.json"))
 _tok.enable_truncation(max_length=77)
 _tok.enable_padding(length=77, pad_id=_tok.token_to_id("<pad>") or 1, pad_token="<pad>")
-_text_sess = ort.InferenceSession(str(CLIP_DIR / "textual" / "model.onnx"), providers=ort_providers())
+_text_sess = ort.InferenceSession(str(CLIP_DIR / "textual" / "model.onnx"), sess_options=ort_options(), providers=ort_providers())
 _text_cache = {}
 
 
