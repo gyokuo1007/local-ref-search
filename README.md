@@ -1,6 +1,6 @@
 # Local Ref Search
 
-自分のPCにある画像(資料・イラスト・写真など)を、**言葉・似た画像・自分で付けたタグ**で探すための、Windows用のローカルアプリです。
+自分のPCにある画像(資料・イラスト・写真など)を、**言葉・似た画像・自分で付けたタグ**で探すための、Windows用のローカルアプリです(Ubuntu でも動きます)。
 画像もデータも、PCの外には送りません(サーバーは `127.0.0.1` だけで待ち受け、このPCの中の、このアプリの画面からの操作だけを受け付けます)。インターネットを使うのは、初回のセットアップと、ウェブページの画像をボードにドラッグ&ドロップしたとき(その画像を、元のサイトへ取りに行きます)だけです。
 
 ## できること
@@ -9,6 +9,18 @@
 - **似た画像を探す**: 1枚の画像から、見た目の近い画像を探します。
 - **タグを育てる**: 数枚にタグを付けると、似た画像を候補に出します。○✕で仕分けるほど、精度が上がります(少ない見本からの学習)。ポーズのタグでは、体の骨格(RTMPose)も手がかりにできます。
 - **ボード**: 画像を何枚でも、好きな位置に貼れます。移動、拡大縮小、回転、左右反転、トリミングができ、ファイルに保存できます(資料ボードのような使い方)。右ドラッグでまとめて選んでグループ化したり、文字カードでメモを書き込んだり、ブラウザから画像をドラッグ&ドロップで貼ったりもできます。
+
+## ダウンロード
+
+お使いの OS の zip をダウンロードしてください(最新版: **v1.4**)。
+
+| OS | ダウンロード | 使い方 |
+|---|---|---|
+| **Windows** 10 / 11 | [local-ref-search-v1.4-windows.zip](https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-windows.zip)(約100MB) | 展開して `セットアップ.bat` をダブルクリック([動かし方](#動かし方)) |
+| **Ubuntu** 24.04 | [local-ref-search-v1.4-ubuntu.zip](https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-ubuntu.zip)(約15MB) | 展開して `./setup.sh` → `./run.sh`([README-ubuntu.md](README-ubuntu.md)) |
+
+どちらも、初回のセットアップで検索用モデル(約2.6GB)をアプリのフォルダの中にダウンロードします。
+ほかの版や、変更点は [Releases](https://github.com/gyokuo1007/local-ref-search/releases) にあります。
 
 ## 画面
 
@@ -38,6 +50,7 @@
 - Windows 10 / 11(64ビット)
 - GPU は、あれば速くなります(DirectX 12 対応。DirectML を使います)。
 - 動作を確認したのは、Windows 11 / AMD Radeon RX 9070 XT の1台だけです。NVIDIA、Intel、GPUのないPCでは、まだ確認していません。
+- Ubuntu 24.04(64ビット)でも動きます(CPU で動作)。必要なものと手順は [README-ubuntu.md](README-ubuntu.md) を見てください。
 
 ## このリポジトリに入っていないもの
 
@@ -53,7 +66,7 @@
 
 ## 動かし方
 
-1. 右側の **Releases** から、最新の `local-ref-search-v*.zip`(約100MB。Python とライブラリ入り)をダウンロードして、好きな場所に展開します。
+1. 上の [ダウンロード](#ダウンロード)(または右側の **Releases**)から、最新の `local-ref-search-v*-windows.zip`(約100MB。Python とライブラリ入り)をダウンロードして、好きな場所に展開します。
    (ソースから使うときは、緑の **Code** ボタン → **Download ZIP**、または `git clone` でも同じ手順で動きます。そのときは、Python とライブラリもダウンロードします。)
 2. **`セットアップ.bat`** をダブルクリックします。初回は、足りないものを、**このフォルダの中に**入れます(Releases の zip ならモデルの約2.6GB、ソースからなら合計約3GB のダウンロード。Windows には何もインストールしません)。
    - Python 3.14.10(python.org の公式版。ダウンロードしたファイルの SHA-256 と、Python Software Foundation の署名を確かめます)
