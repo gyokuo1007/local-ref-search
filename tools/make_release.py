@@ -76,7 +76,9 @@ def main():
     dist = ROOT / "dist"
     win = dist / f"local-ref-search-{a.version}-windows.zip"
     lin = dist / f"local-ref-search-{a.version}-ubuntu.zip"
-    for p, fs, extra in ((win, [f for f in files if f[0] not in LINUX_ONLY], a.win_python),
+    crlf = lambda d: d.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")       # .txt for Notepad on Windows, as in v1.3
+    win_files = [(n, crlf(d) if n.endswith(".txt") else d, m) for n, d, m in files if n not in LINUX_ONLY]
+    for p, fs, extra in ((win, win_files, a.win_python),
                          (lin, [f for f in files if f[0] not in WIN_ONLY], None)):
         d = write_zip(p, fs, extra, "python/")
         print(f"{p.name}  {p.stat().st_size / 1e6:.1f} MB  SHA256: {d}")
