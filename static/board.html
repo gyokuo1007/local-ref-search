@@ -71,6 +71,8 @@
   #pdlg button.go { background: var(--text); color: var(--panel); border-color: var(--text); }
   #pdlg button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
   #projname { color: var(--text); font-size: 13px; max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A short message ("書き出しました（…）") needs more room than a board's name does. The empty space in the bar gives it way. */
+  #projname.flash { max-width: 42em; }
   /* "ファイル" menu at the right end of the bar */
   #filemenu { position: relative; }
   #filelist { position: absolute; right: 0; top: calc(100% + 4px); z-index: 300000; min-width: 11em; display: flex; flex-direction: column;
@@ -124,6 +126,8 @@
   .it .stem { position: absolute; left: 50%; top: -26px; height: 26px; border-left: 1px solid var(--text); display: none; pointer-events: none; }
   .it.on .stem { display: block; }
   .it.on.many .h, .it.on.many .stem { display: none; }          /* several selected: outline only (size / turn one picture at a time) */
+  /* repaints where a dragged picture was and now is (see wipeTrail): almost clear, never in the way */
+  #wipe { position: absolute; left: 0; top: 0; pointer-events: none; display: none; z-index: 5; }
   #selbox { position: absolute; left: 0; top: 0; box-sizing: border-box; pointer-events: none; display: none; border-style: dashed; border-color: var(--text); z-index: 99990; }
   #selbox.grp { border-style: solid; }        /* a group: solid frame */
   #ctx { position: fixed; z-index: 300001; min-width: 13em; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--text);
@@ -139,6 +143,10 @@
   .it.txt .tx:empty::before { content: "ダブルクリックで入力"; color: var(--muted); }
   .it.txt.editing, .it.txt.editing .tx { cursor: text; user-select: text; -webkit-user-select: text; }
   .it.txt.editing { outline: 2px solid var(--text); }
+  /* the caret is drawn by the page (WebKit keeps its own caret at the old height after a font size change) */
+  .it.txt .tx.mycaret { caret-color: transparent; }
+  .it.txt .caret { position: absolute; left: 0; top: 0; pointer-events: none; animation: blink 1.06s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
   #selbox .gh { position: absolute; right: 0; bottom: 0; transform: translate(50%, 50%); box-sizing: border-box; background: var(--panel); border-style: solid;
                 border-color: var(--text); pointer-events: auto; cursor: nwse-resize; touch-action: none; }   /* resize everything selected together */
   #fmt { position: fixed; z-index: 300003; display: flex; align-items: center; gap: 2px; flex-wrap: wrap; max-width: calc(100vw - 16px); padding: 4px;
@@ -243,7 +251,7 @@
   <span>トリミング: 四隅と辺のつまみをドラッグして、残す範囲を決めます（Enter で完了、Esc でやめる）</span>
   <button id="cdone">完了</button><button id="creset">全体に戻す</button><button id="ccancel">やめる</button>
 </div>
-<div id="stage"><canvas id="dots"></canvas>
+<div id="stage"><canvas id="dots"></canvas><div id="wipe"></div>
 <div id="view"><div id="sizer"><div id="surf"></div></div><div id="empty">検索画面の画像を開いて「ボードに貼る」を押すと、ここに貼られます</div></div></div>
 
 <script>
@@ -302,7 +310,7 @@ function el(it) {
   e = document.createElement("div"); e.className = "it"; e.dataset.id = it.id;
   if (it.type === "text") {                          // a text card: the text is edited in place (double-click)
     e.classList.add("txt");
-    e.innerHTML = `<div class="tx" spellcheck="false"></div><div class="sel"></div><div class="stem"></div><div class="h rs" data-h="rs"></div><div class="h rt" data-h="rt"></div>`;
+    e.innerHTML = `<div class="tx" spellcheck="false"></div><div class="caret" hidden></div><div class="sel"></div><div class="stem"></div><div class="h rs" data-h="rs"></div><div class="h rt" data-h="rt"></div>`;
     const t = e.querySelector(".tx");
     renderText(it, t);
     t.addEventListener("input", () => { if (editing === it) { readText(it, t); save(); placeFmt(); } });
@@ -365,8 +373,11 @@ function paint(wall = true) {
     e.style.transform = `translate(${cr ? crop.cx : it.x}px,${cr ? crop.cy : it.y}px) translate(-50%,-50%) rotate(${it.r}deg)`;
     if (tx) {
       const t = e.querySelector(".tx");
-      t.style.fontSize = (it.fs || 18) + "px";
-      t.style.setProperty("--b", (it.fs || 18) + "px");     // the card's base size: sizes chosen in the text are multiples of this (not of the text around them)
+      const fs = (it.fs || 18) + "px";
+      if (t.style.fontSize !== fs) {
+        t.style.fontSize = fs;
+        t.style.setProperty("--b", fs);                     // the card's base size: sizes chosen in the text are multiples of this (not of the text around them)
+      }
       e.style.background = it.bg || ""; e.classList.toggle("tint", !!it.bg);
       if (editing !== it) renderText(it, t);
     }
@@ -392,6 +403,7 @@ function paint(wall = true) {
     } else if (ui) ui.remove();
   });
   for (const [id, e] of els) if (!items.some(i => i.id === id)) { e.remove(); els.delete(id); }
+  if (editing) redrawCaret();                          // a card's size / turn / letter size may have changed
   for (const id of [...sel]) if (!items.some(i => i.id === id)) sel.delete(id);      // pictures that are gone
   if (selId && !sel.has(selId)) selId = sel.size ? [...sel][0] : null;
   if (!selId && sel.size) selId = [...sel][0];
@@ -673,13 +685,14 @@ function startEdit(it) {
   try { document.execCommand("styleWithCSS", false, true); } catch (x) {}
   t.focus();
   const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
-  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-  paint(); showFmt();
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r); snapCaret(t);
+  paint(); showFmt(); redrawCaret();
 }
 function endEdit() {
   if (!editing) return;
   const it = editing, e = els.get(it.id); editing = null;
   if (e) { const t = e.querySelector(".tx"); readText(it, t); t.contentEditable = "false"; e.classList.remove("editing"); t.blur(); }
+  redrawCaret();
   fmt.hidden = true; pal.hidden = true;
   paint(); save();
 }
@@ -709,7 +722,7 @@ fmt.innerHTML = `
   <button data-done title="入力を終える（Esc）">完了</button>`;
 fmt.addEventListener("pointerdown", e => { if (!e.target.closest("select, input")) e.preventDefault(); });     // keep the caret in the card
 function cardText() { return editing && els.get(editing.id) ? els.get(editing.id).querySelector(".tx") : null; }
-function afterFormat() { const t = cardText(); if (t) { readText(editing, t); save(); } keepRange(); updateFmt(); placeFmt(); }   // keepRange now: the next format must use the new nodes
+function afterFormat() { const t = cardText(); if (t) { readText(editing, t); save(); } keepRange(); redrawCaret(); updateFmt(); placeFmt(); }   // keepRange now: the next format must use the new nodes
 fmt.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || !editing) return;
   const t = cardText(); if (!t) return;
@@ -719,9 +732,82 @@ fmt.addEventListener("click", e => {
   t.focus(); document.execCommand(b.dataset.c, false, null); afterFormat();
 });
 let savedRange = null;                             // the selection, kept while a colour picker / size list has the focus
+/* The caret. WebKit (the Linux window) keeps its blinking caret at the old height after the font size changes, so the page
+   draws its own: a thin bar as tall as the letters at the caret, placed by measuring the letter next to it. Where there is no
+   letter to measure (an empty card or line) the browser's own caret is shown instead. */
+const cvs = document.createElement("canvas").getContext("2d");
+const BLOCK = /^(DIV|P|LI|UL|OL)$/;
+function blockOf(n, t) { while (n && n !== t && !(n.nodeType === 1 && BLOCK.test(n.tagName))) n = n.parentNode; return n || t; }
+/* the letter just before (dir -1) or after (dir 1) the caret on the same line: [text node, index] or null. Empty text nodes
+   (left behind by editing) are passed over; a line break (<br>, "\n" or another block) ends the search. */
+function letterBy(t, n, o, dir) {
+  if (n.nodeType === 3) {
+    const i = dir < 0 ? o - 1 : o;
+    if (i >= 0 && i < n.data.length) return n.data[i] === "\n" ? null : [n, i];
+  }
+  const home = blockOf(n, t), w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  if (n.nodeType === 3) w.currentNode = n;
+  else if (dir > 0 && n.childNodes[o]) { w.currentNode = n.childNodes[o]; if (w.currentNode.nodeType === 3 && w.currentNode.length) return letterBy(t, w.currentNode, 0, 1); }
+  else if (dir < 0 && n.childNodes[o - 1]) { let c = n.childNodes[o - 1]; while (c.lastChild) c = c.lastChild; w.currentNode = c; if (c.nodeType === 3 && c.length) return letterBy(t, c, c.length, -1); if (c.nodeType === 1 && (c.tagName === "BR" || BLOCK.test(c.tagName))) return null; }
+  else w.currentNode = n;
+  for (let x = dir < 0 ? w.previousNode() : w.nextNode(); x; x = dir < 0 ? w.previousNode() : w.nextNode()) {
+    if (x.nodeType === 1) { if (x.tagName === "BR" || BLOCK.test(x.tagName)) return null; continue; }
+    if (!x.length) continue;
+    if (blockOf(x, t) !== home) return null;
+    return letterBy(t, x, dir < 0 ? x.length : 0, dir);
+  }
+  return null;
+}
+function caretBox(t, r) {
+  const n = r.startContainer, o = r.startOffset;
+  let L = letterBy(t, n, o, -1), after = true;               // the caret is after (true) or before (false) the measured letter
+  if (!L) { L = letterBy(t, n, o, 1); after = false; }
+  if (!L) return null;
+  const q = document.createRange(); q.setStart(L[0], L[1]); q.setEnd(L[0], L[1] + 1);
+  const rs = q.getClientRects(), b = rs.length ? rs[rs.length - 1] : q.getBoundingClientRect();
+  if (!b || (!b.width && !b.height)) return null;
+  const cs = getComputedStyle(L[0].parentNode), fs = parseFloat(cs.fontSize) || 18;
+  cvs.font = cs.font; const w = cvs.measureText(q.toString()).width;
+  return { cx: b.left + b.width / 2, cy: b.top + b.height / 2, dx: after ? w / 2 : -w / 2, h: fs * 1.2, color: cs.color };
+}
+function redrawCaret() {
+  for (const e of els.values()) { const c = e.querySelector(":scope > .caret"); if (c && !(editing && els.get(editing.id) === e)) { c.hidden = true; e.querySelector(".tx").classList.remove("mycaret"); } }
+  const t = cardText(); if (!t) return;
+  const e = t.parentNode, c = e.querySelector(":scope > .caret"), s = getSelection();
+  const r = s.rangeCount ? s.getRangeAt(0) : null;
+  const k = r && r.collapsed && t.contains(r.startContainer) ? caretBox(t, r) : null;
+  t.classList.toggle("mycaret", !!k); c.hidden = !k;
+  if (!k) return;
+  // the letter's centre on the screen -> the card's own units (the card may be turned, the board zoomed)
+  const q = e.getBoundingClientRect(), a = -(editing.r || 0) * Math.PI / 180;
+  const vx = (k.cx - (q.left + q.width / 2)) / zoom, vy = (k.cy - (q.top + q.height / 2)) / zoom;
+  const lx = vx * Math.cos(a) - vy * Math.sin(a) + e.offsetWidth / 2 - e.clientLeft + k.dx;
+  const ly = vx * Math.sin(a) + vy * Math.cos(a) + e.offsetHeight / 2 - e.clientTop;
+  const w = Math.max(1, 1.5 / zoom);
+  Object.assign(c.style, { width: w + "px", height: k.h + "px", background: k.color, transform: `translate(${lx - w / 2}px,${ly - k.h / 2}px)` });
+  c.style.animation = "none"; void c.offsetWidth; c.style.animation = "";      // solid while typing / moving, then blinks
+}
+/* A caret between elements (e.g. after a line held in a <div>) is moved into the text it shows next to: a size chosen there,
+   or text typed there, then goes on that line, not onto a new one after it. */
+function snapCaret(t) {
+  const s = getSelection(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0); if (!r.collapsed || !t.contains(r.startContainer)) return;
+  let n = r.startContainer, o = r.startOffset, moved = false;
+  while (n.nodeType === 1) {
+    const prev = n.childNodes[o - 1], next = n.childNodes[o];
+    if (prev && prev.nodeType === 3 && !prev.length && n.childNodes.length > 1) { o -= 1; moved = true; continue; }   // an empty text node left by editing: look past it
+    if (prev && prev.nodeType === 3) { n = prev; o = prev.length; moved = true; break; }
+    if (prev && prev.nodeType === 1 && prev.tagName !== "BR") { n = prev; o = prev.childNodes.length; moved = true; continue; }
+    if (prev && prev.tagName === "BR" && !next && n.childNodes.length > 1) { o -= 1; moved = true; continue; }   // after a closing <br> that only holds the line open: before it
+    if (!prev && next && next.nodeType === 3) { n = next; o = 0; moved = true; break; }
+    if (!prev && next && next.nodeType === 1 && next.tagName !== "BR") { n = next; o = 0; moved = true; continue; }
+    break;
+  }
+  if (moved) { const r2 = document.createRange(); r2.setStart(n, o); r2.collapse(true); s.removeAllRanges(); s.addRange(r2); }
+}
 function keepRange() { const s = getSelection(); const t = cardText(); if (t && s.rangeCount && t.contains(s.anchorNode)) savedRange = s.getRangeAt(0).cloneRange(); }
 function restoreRange() { const t = cardText(); if (!t) return; t.focus(); if (savedRange) { const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); } }
-document.addEventListener("selectionchange", () => { if (editing) { keepRange(); updateFmt(); } });      // (only a selection inside the card is kept)
+document.addEventListener("selectionchange", () => { if (editing) { keepRange(); updateFmt(); redrawCaret(); } });      // (only a selection inside the card is kept)
 /* colours: a palette of presets under the A / marker buttons; "その他の色…" opens the free colour picker (applied when it is closed) */
 /* The presets are the person's own: + adds one, right-click removes one, a long press then a drag moves one. They are kept in
    the app folder (palette.json, via /api/board/palette) and shared by every board. The marker's "なし" is always last. */
@@ -820,6 +906,7 @@ fmt.querySelector("[data-size]").addEventListener("change", e => {
   /* A size is a multiple of the card's base size (--b), never of the text around it: so 標準 inside big text is back to normal,
      and choosing again (大 -> 小 -> 標準) always gives that size. */
   const size = "calc(var(--b) * " + v + ")";
+  snapCaret(t);
   const sl = getSelection();
   if (sl.rangeCount && sl.getRangeAt(0).collapsed && t.contains(sl.anchorNode)) {       // nothing selected: what is typed next gets this size
     const r = sl.getRangeAt(0);
@@ -830,6 +917,7 @@ fmt.querySelector("[data-size]").addEventListener("change", e => {
     const sp = document.createElement("span");
     sp.style.fontSize = size; sp.textContent = "\u200B";
     r.insertNode(sp);
+    for (const x of [sp.previousSibling, sp.nextSibling]) if (x && x.nodeType === 3 && !x.length) x.remove();   // the split leaves an empty text node: it would catch the caret
     const r2 = document.createRange(); r2.setStart(sp.firstChild, 1); r2.collapse(true);
     sl.removeAllRanges(); sl.addRange(r2);
     afterFormat(); return;
@@ -953,6 +1041,26 @@ sizer.addEventListener("pointerdown", e => {
   sizer.setPointerCapture(e.pointerId);
   e.preventDefault();
 });
+/* The Linux window (WebKitGTK without the GPU compositor, on Wayland) sometimes leaves copies of a dragged picture / group on
+   the screen until the drag ends (letting go repaints the whole board). While dragging, a nearly clear patch is laid over
+   where the dragged things were and are now, changed every frame: the browser then paints that whole area again. */
+const stage = document.getElementById("stage"), wipe = document.getElementById("wipe"); let wipeLast = null, wipeFlip = false;
+function wipeTrail() {
+  const list = crop ? [crop.it] : selected();
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  const add = q => { if (!q.width && !q.height) return; l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); };
+  for (const it of list) { const e = els.get(it.id); if (e) add(e.getBoundingClientRect()); }
+  if (selbox.style.display !== "none") add(selbox.getBoundingClientRect());
+  if (!isFinite(l)) return;
+  const now = { l, t, r, b }, u = wipeLast ? { l: Math.min(l, wipeLast.l), t: Math.min(t, wipeLast.t), r: Math.max(r, wipeLast.r), b: Math.max(b, wipeLast.b) } : now;
+  wipeLast = now;
+  const o = stage.getBoundingClientRect(), m = 48 * Math.max(1, zoom);     // margin: the turn handle, outlines, shadows
+  const x = Math.max(0, u.l - o.left - m), y = Math.max(0, u.t - o.top - m);
+  wipeFlip = !wipeFlip;
+  Object.assign(wipe.style, { display: "block", transform: `translate(${x}px,${y}px)`, width: Math.min(o.width, u.r - o.left + m) - x + "px",
+                              height: Math.min(o.height, u.b - o.top + m) - y + "px", background: wipeFlip ? "rgba(0,0,0,.004)" : "rgba(255,255,255,.004)" });
+}
+function wipeEnd() { wipeLast = null; wipe.style.display = "none"; }
 sizer.addEventListener("pointermove", e => {
   if (!drag) return;
   if (drag.mode === "slide") { if (crop) slideMove(e); return; }
@@ -969,7 +1077,7 @@ sizer.addEventListener("pointermove", e => {
       i.w = Math.max(20, Math.min(8000, Math.round(w0 * f)));
       if (i.type === "text") i.fs = Math.max(6, Math.min(400, Math.round(fs0 * f * 10) / 10));
     }
-    paint(); return;
+    paint(); wipeTrail(); return;
   }
   if (drag.mode === "group") {
     let dx = (e.clientX - drag.sx) / zoom, dy = (e.clientY - drag.sy) / zoom;
@@ -978,7 +1086,7 @@ sizer.addEventListener("pointermove", e => {
     }
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
     for (const [i, x0, y0] of drag.start) { i.x = Math.round(x0 + dx); i.y = Math.round(y0 + dy); }
-    paint(); return;
+    paint(); wipeTrail(); return;
   }
   if (drag.mode === "pan") { view.scrollLeft = drag.sl - (e.clientX - drag.sx); view.scrollTop = drag.st - (e.clientY - drag.sy); return; }
   if (drag.mode === "crop") {
@@ -989,7 +1097,7 @@ sizer.addEventListener("pointermove", e => {
     if (ch.includes("r")) crop.dr = cl(drag.dr0 - lx / crop.W, 0, 1 - crop.dl - min);
     if (ch.includes("t")) crop.dt = cl(drag.dt0 + ly / crop.H, 0, 1 - crop.db - min);
     if (ch.includes("b")) crop.db = cl(drag.db0 - ly / crop.H, 0, 1 - crop.dt - min);
-    paint(); return;
+    paint(); wipeTrail(); return;
   }
   const it = drag.it;
   if (drag.mode === "mv") { it.x = Math.round(drag.x0 + (e.clientX - drag.sx) / zoom); it.y = Math.round(drag.y0 + (e.clientY - drag.sy) / zoom); }
@@ -999,7 +1107,7 @@ sizer.addEventListener("pointermove", e => {
     if (e.shiftKey) a = Math.round(a / 15) * 15;
     it.r = Math.round(((a % 360) + 360) % 360 * 10) / 10;
   }
-  paint();
+  paint(); wipeTrail();
 });
 const endDrag = e => {
   if (!drag) return;
@@ -1014,7 +1122,7 @@ const endDrag = e => {
     paint();
   }
   else if (drag.mode !== "pan" && drag.mode !== "slide" && drag.mode !== "crop") save();
-  drag = null; sizer.style.cursor = "";
+  drag = null; sizer.style.cursor = ""; wipeEnd();
 };
 sizer.addEventListener("pointerup", endDrag);
 sizer.addEventListener("pointercancel", e => { if (drag && drag.mode === "right") { drag = null; return; } endDrag(e); });
@@ -1027,6 +1135,7 @@ function setZoom(z, mx, my) {
   fitSurface();
   view.scrollLeft = px * z - mx; view.scrollTop = py * z - my;
   $("#bz100").textContent = Math.round(z * 100) + "%";
+  if (editing) redrawCaret();
   // Some PCs keep stripes of the picture at the old zoom after the scale changes. When the zoom has settled, throw the drawn
   // result away once so the browser repaints everything at the new scale (hiding and showing in one go: nothing flickers).
   clearTimeout(repaintTimer);
@@ -1160,8 +1269,17 @@ $("#bang").addEventListener("keydown", e => {
 });
 $("#bang").addEventListener("blur", () => { angleTyping = false; showAngle(); });
 /* smaller / bigger: a picture's size; a text card's letters */
-$("#bsm").onclick = () => changeAll(it => { if (it.type === "text") it.fs = Math.max(8, Math.round((it.fs || 18) / 1.15)); else it.w = Math.max(30, Math.round(it.w / 1.15)); });
-$("#blg").onclick = () => changeAll(it => { if (it.type === "text") it.fs = Math.min(400, Math.round((it.fs || 18) * 1.15)); else it.w = Math.min(8000, Math.round(it.w * 1.15)); });
+/* 大きく/小さく: a text card's box follows its letters by the same factor (as the corner handle does). Changing only the
+   letters would wrap the same sentence onto new lines every time. The card's own corner handle still changes the width alone:
+   that is how the person decides where a long line breaks. */
+function shrinkGrow(it, k) {
+  if (it.type !== "text") { it.w = Math.max(30, Math.min(8000, Math.round(it.w * k))); return; }
+  const from = it.fs || 18, to = Math.max(8, Math.min(400, Math.round(from * k)));
+  it.fs = to;
+  it.w = Math.max(30, Math.min(8000, Math.round(it.w * (to / from))));
+}
+$("#bsm").onclick = () => changeAll(it => shrinkGrow(it, 1 / 1.15));
+$("#blg").onclick = () => changeAll(it => shrinkGrow(it, 1.15));
 /* to the front / back: the selected pictures keep their order among themselves */
 /* きれいに並べる: the selected items, laid out from the top-left corner of where they are now. Sizes are what is seen
    (a turned or trimmed picture counts with its outline on the board). Reading order (top to bottom, then left to right) is kept.
@@ -1339,7 +1457,8 @@ function markSaved(name, dir, path) { projName = name; savedSig = boardSig(); pr
 let projFlash = "";                     // a short message in the place of the name (for a few seconds)
 function refreshProj() {
   const el = $("#projname");
-  if (projFlash) { el.textContent = projFlash; return; }
+  el.classList.toggle("flash", !!projFlash);
+  if (projFlash) { el.textContent = projFlash; el.title = projFlash; return; }
   if (projName) { const d = isDirty(); el.textContent = "「" + projName + "」" + (d ? " ●" : ""); el.title = d ? "保存していない変更があります" : proj.path; }
   else if (items.length) { el.textContent = "未保存"; el.title = "まだ、ファイルに保存していません"; }
   else { el.textContent = ""; el.title = ""; }

@@ -1,0 +1,14 @@
+# Ubuntu(Linux) 用のライブラリ（Windows 用は requirements.txt）。
+# 違いは2つ:
+#   onnxruntime-directml -> onnxruntime   DirectML は Windows 専用。Linux では CPU で動かす(ONNX Runtime CPU 版。
+#                                     NVIDIA GPU がある PC では onnxruntime-gpu に差し替えられる)
+#   pythonnet / clr_loader を除く     pywebview の WebView2(Windows の窓)専用。
+# 窓(pywebview)は setup.sh が --no-deps で入れる(bottle は下に入っている)。ほかの依存は pip が勝手に解決する。
+fastapi==0.165.0
+uvicorn==0.54.0
+numpy==2.5.5
+onnxruntime==1.24.4
+pillow==13.0.0
+tokenizers==0.23.3
+huggingface-hub==2.4.0
+bottle==0.13.5
