@@ -107,6 +107,18 @@ CREATE TABLE IF NOT EXISTS tag_order(tag TEXT PRIMARY KEY, pos INTEGER);
 """
 
 
+def ort_providers():
+    """The ONNX Runtime providers to ask for, for this machine: a GPU one when it is there (DirectML on Windows,
+    CUDA when onnxruntime-gpu is installed), otherwise CPU. Passed to InferenceSession instead of naming DirectML
+    directly, so the same code runs on Windows and Linux."""
+    import onnxruntime as ort
+    avail = ort.get_available_providers()
+    for ep in ("DmlExecutionProvider", "CUDAExecutionProvider"):
+        if ep in avail:
+            return [ep, "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
 def connect():
     DATA.mkdir(exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=30)

@@ -8,7 +8,7 @@ mirror(v) -> the same pose seen in a mirror (left and right swapped), so a pose 
 import numpy as np
 from PIL import Image
 
-from common import HERE
+from common import HERE, ort_providers
 
 MODEL = HERE / "models" / "pose" / "rtmpose_t.onnx"
 W, H = 192, 256
@@ -26,7 +26,7 @@ def _session():
     global _sess
     if _sess is None:
         import onnxruntime as ort
-        _sess = ort.InferenceSession(str(MODEL), providers=["DmlExecutionProvider", "CPUExecutionProvider"])
+        _sess = ort.InferenceSession(str(MODEL), providers=ort_providers())
     return _sess
 
 

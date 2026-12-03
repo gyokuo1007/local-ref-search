@@ -18,6 +18,9 @@ server.log
 *.lnk
 webview/
 
+# --- made on each PC by setup.sh (holds that PC's own path) ---
+run.sh
+
 # --- large / downloaded parts (see README: how to set up) ---
 python/
 models/clip/
@@ -26,6 +29,9 @@ models/clip/
 .uv-cache/
 tools/uv.exe
 tools/_setup/
+
+# --- release zips (tools/make_release.py) ---
+dist/
 
 # --- caches ---
 __pycache__/

@@ -14,7 +14,7 @@ import numpy as np  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from common import HERE, connect, open_rgb  # noqa: E402
+from common import HERE, connect, open_rgb, ort_providers  # noqa: E402
 
 MODEL = HERE / "models" / "clip" / "visual" / "model.onnx"
 SIZE = 240
@@ -47,7 +47,7 @@ def preprocess_full(img):
 
 
 def main():
-    sess = ort.InferenceSession(str(MODEL), providers=["DmlExecutionProvider", "CPUExecutionProvider"])
+    sess = ort.InferenceSession(str(MODEL), providers=ort_providers())
     print("providers:", sess.get_providers(), flush=True)
     name = sess.get_inputs()[0].name
 

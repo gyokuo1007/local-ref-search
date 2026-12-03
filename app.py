@@ -27,7 +27,7 @@ from tokenizers import Tokenizer
 
 import fewshot
 import pose
-from common import DATA, HERE, ROOTS_PATH, connect, migrate_to_data, open_rgb
+from common import DATA, HERE, ROOTS_PATH, connect, migrate_to_data, open_rgb, ort_providers
 
 MIGRATED = migrate_to_data()        # v1.2 and before: the data was loose in the app folder (before anything below opens it)
 if MIGRATED:
@@ -43,6 +43,33 @@ PYTHON = Path(sys.executable).with_name("python.exe")
 if not PYTHON.exists():
     PYTHON = Path(sys.executable)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def pick_path(tk_code: str, tk_args, alt_cmds):
+    """Open a "choose a folder / a file" dialog on this PC; returns the chosen path ("" when canceled).
+    tkinter first (Windows, and Linux when python3-tk is installed); when this Python has no tkinter,
+    the desktop environment's own dialogs are tried instead (Linux: zenity, kdialog)."""
+    try:
+        p = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", tk_code] + tk_args, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return ""
+    out = p.stdout.strip()
+    if out:
+        return os.path.normpath(out)
+    if "tkinter" not in p.stderr:                    # tkinter is there and ran: the person canceled
+        return ""
+    for cmd in alt_cmds:                             # no tkinter: zenity / kdialog
+        try:
+            q = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        except FileNotFoundError:
+            continue                                 # that tool is not installed: try the next one
+        got = q.stdout.strip()
+        if got:
+            return os.path.normpath(got)
+        if q.returncode == 1:                        # 1 means "canceled" for these tools
+            return ""
+    return ""
 
 
 def norm(s: str) -> str:
@@ -223,9 +250,7 @@ def reload_store():
 _tok = Tokenizer.from_file(str(CLIP_DIR / "textual" / "tokenizer.json"))
 _tok.enable_truncation(max_length=77)
 _tok.enable_padding(length=77, pad_id=_tok.token_to_id("<pad>") or 1, pad_token="<pad>")
-_text_sess = ort.InferenceSession(
-    str(CLIP_DIR / "textual" / "model.onnx"), providers=["DmlExecutionProvider", "CPUExecutionProvider"]
-)
+_text_sess = ort.InferenceSession(str(CLIP_DIR / "textual" / "model.onnx"), providers=ort_providers())
 _text_cache = {}
 
 
@@ -570,39 +595,43 @@ class PickDir(BaseModel):
     initial: str = ""
 
 
+def boards_start(initial: str) -> str:
+    """Where a board dialog opens: the last place used, then the app's board folder, then the home folder.
+    (The app's own folder is no use for the person: it holds program files, not their boards.)"""
+    for p in (initial, str(BOARD_DIR) if BOARD_DIR.is_dir() else "", str(Path.home())):
+        if p and Path(p).is_dir():
+            return p
+    return str(Path.home())
+
+
 @app.post("/api/board/pickfile")
 def board_pickfile(b: PickDir):
-    """Open the Windows file picker (showing only saved boards) and return the chosen file's path."""
+    """Open the file picker (showing only saved boards) and return the chosen file's path."""
     code = (
         "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
         "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
         "print(filedialog.askopenfilename(parent=r, title='開くボードを選んでください', initialdir=sys.argv[1] or None, "
         "filetypes=[('保存したボード (*.board.json)', '*.board.json'), ('すべてのファイル', '*.*')]))\n"
     )
-    start = b.initial if b.initial and Path(b.initial).is_dir() else (str(BOARD_DIR) if BOARD_DIR.is_dir() else str(HERE))
-    try:
-        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
-    except subprocess.TimeoutExpired:
-        out = ""
-    return {"path": os.path.normpath(out) if out else ""}
+    start = boards_start(b.initial)
+    alt = [["zenity", "--file-selection", "--title=開くボードを選んでください",
+            "--file-filter=保存したボード *.board.json", "--file-filter=すべてのファイル *", f"--filename={start}/"],
+           ["kdialog", "--getopenfilename", start, "*.board.json *.json"]]
+    return {"path": pick_path(code, [start], alt)}
 
 
 @app.post("/api/board/pickdir")
 def board_pickdir(b: PickDir):
-    """Open the Windows folder picker (for the board's save place) and return the chosen path."""
+    """Open the folder picker (for the board's save place) and return the chosen path."""
     code = (
         "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
         "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
         "print(filedialog.askdirectory(parent=r, title='ボードの保存場所を選んでください', initialdir=sys.argv[1] or None, mustexist=False))\n"
     )
-    start = b.initial if b.initial and Path(b.initial).is_dir() else (str(BOARD_DIR) if BOARD_DIR.is_dir() else str(HERE))
-    try:
-        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
-    except subprocess.TimeoutExpired:
-        out = ""
-    return {"path": os.path.normpath(out) if out else ""}
+    start = boards_start(b.initial)
+    alt = [["zenity", "--file-selection", "--directory", "--title=ボードの保存場所を選んでください", f"--filename={start}/"],
+           ["kdialog", "--getexistingdirectory", start]]
+    return {"path": pick_path(code, [start], alt)}
 
 
 @app.get("/api/search")
@@ -654,13 +683,16 @@ def image_info(i: int):
 
 @app.post("/api/image/{i}/reveal")
 def reveal(i: int):
-    """Open the image's folder in Windows Explorer with the file selected."""
+    """Open the image's folder with the file selected (Explorer on Windows, the file manager on Linux)."""
     if not 0 <= i < len(S.paths):
         raise HTTPException(404)
     path = os.path.normpath(S.paths[i])
     if not os.path.exists(path):
         raise HTTPException(404, "ファイルが見つかりません。移動または削除された可能性があります。")
-    subprocess.Popen(f'explorer /select,"{path}"')     # one string: Explorer wants the quotes around the path only
+    if os.name == "nt":
+        subprocess.Popen(f'explorer /select,"{path}"')     # one string: Explorer wants the quotes around the path only
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(path)])     # no "select" in the Linux file managers: open the folder
     return {"ok": True}
 
 
@@ -991,20 +1023,17 @@ def roots_list():
 
 @app.post("/api/roots/pick")
 def roots_pick(title: str = "", start: str = ""):
-    """Open the Windows folder picker on this PC and return the chosen path (title / start folder: optional)."""
+    """Open the folder picker on this PC and return the chosen path (title / start folder: optional)."""
     code = (
         "import sys, tkinter as tk\nfrom tkinter import filedialog\n"
         "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
         "print(filedialog.askdirectory(parent=r, title=sys.argv[1], initialdir=sys.argv[2] or None))\n"
     )
-    start = start if start and Path(start).is_dir() else ""
-    try:
-        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, title or "検索に追加するフォルダを選んでください", start],
-                             capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
-    except subprocess.TimeoutExpired:
-        out = ""
-    return {"path": os.path.normpath(out) if out else ""}
+    start = start if start and Path(start).is_dir() else str(Path.home())   # always open somewhere the person knows
+    t = title or "検索に追加するフォルダを選んでください"
+    alt = [["zenity", "--file-selection", "--directory", f"--title={t}", f"--filename={start}/"],
+           ["kdialog", "--getexistingdirectory", start]]
+    return {"path": pick_path(code, [t, start], alt)}
 
 
 class RootBody(BaseModel):
@@ -1223,13 +1252,17 @@ def restart():
     if JOB["running"]:
         raise HTTPException(409, "取り込み中は再起動できません。終わってからもう一度どうぞ。")
     argv = list(getattr(sys, "orig_argv", []) or [sys.executable] + sys.argv)
-    exe = Path(argv[0])
-    if exe.name.lower() == "python.exe" and "run.pyw" in " ".join(argv):     # started by the shortcut: no console window
-        argv[0] = str(exe.with_name("pythonw.exe"))
     env = dict(os.environ, ILLUST_WAIT_FREE="1", ILLUST_NO_BROWSER="1")
-    flags = 0x00000008 | 0x00000200 | NO_WINDOW                  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: it outlives this one
-    subprocess.Popen(argv, cwd=str(HERE), env=env, creationflags=flags, close_fds=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    kwargs = dict(cwd=str(HERE), env=env, close_fds=True,
+                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.name == "nt":
+        exe = Path(argv[0])
+        if exe.name.lower() == "python.exe" and "run.pyw" in " ".join(argv):   # started by the shortcut: no console window
+            argv[0] = str(exe.with_name("pythonw.exe"))
+        kwargs["creationflags"] = 0x00000008 | 0x00000200 | NO_WINDOW    # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: it outlives this one
+    else:
+        kwargs["start_new_session"] = True                               # own process group: it outlives this one
+    subprocess.Popen(argv, **kwargs)
     threading.Timer(0.6, lambda: os._exit(0)).start()            # after this answer has been sent
     return {"ok": True}
 
@@ -1390,11 +1423,31 @@ except Exception as _e:  # noqa: BLE001  (never stop the app for this)
     print("images folder:", _e, flush=True)
 
 
-# The board's "画像として書き出す": the person chooses the place and name in Windows' save dialog (opened here, on this PC),
+# The board's "画像として書き出す": the person chooses the place and name in the save dialog (opened here, on this PC),
 # then the page sends the PNG (the selected items) and it is written there. The folder chosen last is offered next time
 # (while the app runs; at first the Pictures folder).
 EXPORT_MAX = 200 * 1024 * 1024
-_export_dir = [str(Path.home() / "Pictures")]
+
+
+def pictures_dir() -> Path:
+    """The Pictures folder of this PC. On Linux its name changes with the language (ja: ピクチャ), so asking the system
+    (xdg-user-dir) is the only way that works everywhere."""
+    if os.name == "nt":
+        return Path.home() / "Pictures"
+    try:
+        got = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True, text=True, timeout=10).stdout.strip()
+        if got and Path(got).is_dir():
+            return Path(got)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+    for name in ("Pictures", "ピクチャ"):
+        p = Path.home() / name
+        if p.is_dir():
+            return p
+    return Path.home()
+
+
+_export_dir = [str(pictures_dir())]
 
 
 @app.post("/api/board/pickexport")
@@ -1405,14 +1458,14 @@ def board_pick_export():
         "print(filedialog.asksaveasfilename(parent=r, title='書き出す画像の保存先を選んでください', initialdir=sys.argv[1] or None,"
         " initialfile=sys.argv[2], defaultextension='.png', filetypes=[('PNG 画像', '*.png')]))\n"
     )
-    start = _export_dir[0] if Path(_export_dir[0]).is_dir() else ""
+    # A save dialog needs a folder it can open: without one, the dialog opens where the app was started (a folder the
+    # person never uses), so fall back to the home folder.
+    start = _export_dir[0] if Path(_export_dir[0]).is_dir() else str(Path.home())
     name = "ボード_" + time.strftime("%Y%m%d-%H%M%S") + ".png"
-    try:
-        out = subprocess.run([str(PYTHON), "-I", "-X", "utf8", "-c", code, start, name], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=600, creationflags=NO_WINDOW).stdout.strip()
-    except subprocess.TimeoutExpired:
-        out = ""
-    return {"path": os.path.normpath(out) if out else ""}
+    alt = [["zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=書き出す画像の保存先を選んでください",
+            "--filename=" + os.path.join(start, name)],
+           ["kdialog", "--getsavefilename", os.path.join(start, name), "*.png"]]
+    return {"path": pick_path(code, [start, name], alt)}
 
 
 @app.post("/api/board/export")
