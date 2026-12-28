@@ -13,13 +13,13 @@
 
 ## ダウンロード
 
-最新版は **v1.4** です。お使いの OS の zip をダウンロードしてください。
+最新版は **v1.5** です。お使いの OS の zip をダウンロードしてください。
 
 <!-- 表は、行ごとに <tbody> を分けて書く。GitHub が偶数行に付ける色を付けず、全部白にするため。 -->
 <table>
 <thead><tr><th>OS</th><th>ダウンロード</th><th>使い方</th></tr></thead>
-<tbody><tr><td><b>Windows</b> 10 / 11</td><td><a href="https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-windows.zip">local-ref-search-v1.4-windows.zip</a> 約15MB</td><td>展開して <code>セットアップ.bat</code> をダブルクリック。<a href="#動かし方">動かし方</a>を見てください</td></tr></tbody>
-<tbody><tr><td><b>Ubuntu</b> 24.04</td><td><a href="https://github.com/gyokuo1007/local-ref-search/releases/download/v1.4/local-ref-search-v1.4-ubuntu.zip">local-ref-search-v1.4-ubuntu.zip</a> 約15MB</td><td>展開して <code>./setup.sh</code> → <code>./run.sh</code>。<a href="README-ubuntu.md">README-ubuntu.md</a> を見てください</td></tr></tbody>
+<tbody><tr><td><b>Windows</b> 10 / 11</td><td><a href="https://github.com/gyokuo1007/local-ref-search/releases/download/v1.5/local-ref-search-v1.5-windows.zip">local-ref-search-v1.5-windows.zip</a> 約15MB</td><td>展開して <code>セットアップ.bat</code> をダブルクリック。<a href="#動かし方">動かし方</a>を見てください</td></tr></tbody>
+<tbody><tr><td><b>Ubuntu</b> 24.04</td><td><a href="https://github.com/gyokuo1007/local-ref-search/releases/download/v1.5/local-ref-search-v1.5-ubuntu.zip">local-ref-search-v1.5-ubuntu.zip</a> 約15MB</td><td>展開して <code>./setup.sh</code> → <code>./run.sh</code>。<a href="README-ubuntu.md">README-ubuntu.md</a> を見てください</td></tr></tbody>
 </table>
 
 どちらも、初回のセットアップで、約2.6GBの検索用モデルなどを、アプリのフォルダの中にダウンロードします。
