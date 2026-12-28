@@ -2,6 +2,7 @@
 
 run:  python -m uvicorn app:app --host 127.0.0.1 --port 8000 --app-dir .
 """
+import gc
 import hashlib
 import json
 import os
@@ -250,17 +251,42 @@ def reload_store():
 _tok = Tokenizer.from_file(str(CLIP_DIR / "textual" / "tokenizer.json"))
 _tok.enable_truncation(max_length=77)
 _tok.enable_padding(length=77, pad_id=_tok.token_to_id("<pad>") or 1, pad_token="<pad>")
-_text_sess = ort.InferenceSession(str(CLIP_DIR / "textual" / "model.onnx"), sess_options=ort_options(), providers=ort_providers())
+# The text model is the only model the server itself runs (picture features and poses are computed by short-lived
+# subprocesses; similar pictures and tag suggestions use the stored numbers). It takes GPU memory, which other AI apps
+# on the same PC may need, so it is loaded only for a word search and let go after TEXT_IDLE seconds without one.
+TEXT_IDLE = 120
+_text_sess = None
+_text_used = 0.0
+_text_lock = threading.Lock()
 _text_cache = {}
 
 
+def _drop_text_model():
+    global _text_sess
+    while True:
+        time.sleep(15)
+        with _text_lock:
+            if _text_sess is not None and time.monotonic() - _text_used > TEXT_IDLE:
+                _text_sess = None                       # the session frees its GPU memory when it is deleted
+                gc.collect()
+
+
+threading.Thread(target=_drop_text_model, daemon=True).start()
+
+
 def embed_text(text: str):
+    global _text_sess, _text_used
     if text not in _text_cache:
         enc = _tok.encode(text)
-        out = _text_sess.run(None, {
-            "input_ids": np.array([enc.ids], dtype=np.int32),
-            "attention_mask": np.array([enc.attention_mask], dtype=np.int32),
-        })[0][0].astype(np.float32)
+        with _text_lock:
+            if _text_sess is None:
+                _text_sess = ort.InferenceSession(str(CLIP_DIR / "textual" / "model.onnx"), sess_options=ort_options(),
+                                                  providers=ort_providers())
+            out = _text_sess.run(None, {
+                "input_ids": np.array([enc.ids], dtype=np.int32),
+                "attention_mask": np.array([enc.attention_mask], dtype=np.int32),
+            })[0][0].astype(np.float32)
+            _text_used = time.monotonic()
         if len(_text_cache) > 500:
             _text_cache.clear()
         _text_cache[text] = out / (np.linalg.norm(out) + 1e-9)
