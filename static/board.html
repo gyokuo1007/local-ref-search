@@ -491,7 +491,8 @@ function addImage(path, atX, atY) {                 // atX / atY: a board point 
 }
 /* Drag & drop from a browser or from Explorer: the picture is saved in the app folder ("images", via /api/board/drop) and
    put where it was dropped. A picture from another site that the page cannot read is fetched by the server (/api/board/drop-url).
-   A picture of this app's own search page (its /img/N or /thumb/N address) is put on the board as it is, without a copy. */
+   A picture of this app's own search page (its /img/N or /thumb/N address) is put on the board as it is, without a copy.
+   So is a picture that is already in a registered folder: the server finds it and returns its path. */
 async function postJson(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
@@ -534,12 +535,14 @@ view.addEventListener("drop", async e => {
   const jobs = files.length ? files.map(f => () => dropBytes(f)) : url ? [() => dropUrl(url)] : [];
   if (!jobs.length) { showProj("画像が見つかりませんでした", 4000); return; }
   showProj(jobs.length > 1 ? `${jobs.length}枚を取り込んでいます…` : "取り込んでいます…");
-  let k = 0, failed = "";
+  let k = 0, saved = 0, failed = "";
   for (const job of jobs) {
-    try { const path = await job(); if (path) { addImage(path, bx + k * 30, by + k * 30); k++; } }
+    try { const path = await job(); if (path) { addImage(path, bx + k * 30, by + k * 30); k++; if (path.startsWith("images/")) saved++; } }
     catch (err) { failed = err.message || "取り込めませんでした"; }
   }
-  showProj(failed ? failed : k > 1 ? `${k}枚を貼りました（images フォルダに保存）` : "貼りました（images フォルダに保存）", 4000);
+  const n = k > 1 ? `${k}枚を` : "";
+  showProj(failed ? failed : !saved ? `${n}貼りました。登録済みの画像なので、コピーはしていません`
+    : `${n}貼りました。images フォルダに保存しました`, 4000);
 });
 /* Pictures sent from the search page wait in its list (parent.boardInbox) until this tab is visible and the saved board is loaded. */
 function takeInbox() {

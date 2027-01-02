@@ -21,6 +21,7 @@ import io
 import urllib.request
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
@@ -1319,6 +1320,7 @@ def file_by_path(path: str):
 # A picture dragged onto the board from a browser or from Explorer is saved in the data folder's "images" folder (made when
 # the first one arrives) and the board keeps it as "images/<name>", relative (to the data folder), so it moves with it. The name is the
 # date and a fingerprint of the content: the same picture dropped twice is stored once. Only real pictures are kept.
+# A picture that is already in a registered folder, byte for byte, is not copied: the board uses that file.
 IMAGES_DIR = DATA / "images"
 DROP_PREFIX = "images/"
 DROP_MAX = 60 * 1024 * 1024
@@ -1331,6 +1333,37 @@ def _dropped_file(path: str):
         return None
     f = IMAGES_DIR / name
     return f if f.is_file() else None
+
+
+# Registered pictures by file size, to find a dropped picture that is already in a registered folder. Made on the first drop
+# and again whenever the list of images changes; only files of the same size are read and compared.
+_by_size = {"version": None, "map": {}}
+_by_size_lock = threading.Lock()
+
+
+def _in_library(data: bytes):
+    with _by_size_lock:
+        st = S
+        if _by_size["version"] != st.version:
+            m = defaultdict(list)
+            mine = str(IMAGES_DIR) + os.sep
+            for p in st.paths:
+                if p.startswith(mine):
+                    continue
+                try:
+                    m[os.path.getsize(p)].append(p)
+                except OSError:
+                    pass
+            _by_size.update(version=st.version, map=m)
+        cands = list(_by_size["map"].get(len(data), ()))
+    for p in cands:
+        try:
+            with open(p, "rb") as f:
+                if f.read() == data:
+                    return p
+        except OSError:
+            pass
+    return None
 
 
 def _store_dropped(data: bytes) -> str:
@@ -1347,6 +1380,9 @@ def _store_dropped(data: bytes) -> str:
     ext = DROP_EXT.get(fmt or "")
     if not ext:
         raise HTTPException(400, f"この形式の画像は貼れません（{fmt}）。")
+    same = _in_library(data)                                # already in a registered folder: use that one, no copy
+    if same:
+        return same
     h = hashlib.sha1(data).hexdigest()[:16]
     IMAGES_DIR.mkdir(exist_ok=True)
     for old in IMAGES_DIR.glob(f"*-{h}.*"):                 # the same picture again: use the stored one
@@ -1362,8 +1398,9 @@ def _store_dropped(data: bytes) -> str:
 async def board_drop(request: Request):
     """The picture's bytes as the request body (a file dropped from Explorer, or a picture the page could read)."""
     data = await request.body()
-    path = _store_dropped(data)
-    request_refresh()                        # make it searchable (features, pose) a few seconds later
+    path = await run_in_threadpool(_store_dropped, data)
+    if path.startswith(DROP_PREFIX):
+        request_refresh()                    # make it searchable (features, pose) a few seconds later
     return {"path": path}
 
 
@@ -1385,7 +1422,8 @@ def board_drop_url(b: DropUrl):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, f"画像を取り込めませんでした（{type(e).__name__}）。")
     path = _store_dropped(data)
-    request_refresh()
+    if path.startswith(DROP_PREFIX):
+        request_refresh()
     return {"path": path}
 
 
